@@ -4480,13 +4480,19 @@ class FeelimeService : InputMethodService(), AsrEngine.Listener, InkEngineListen
             }
 
         /** 按键声音/触感（issue #5 问题 2；issue #15 真机返工；#30-2 三风格）：
-         *  直接走 Vibrator/ToneGenerator 自播通道。原先 View 层的
-         *  performHapticFeedback(FLAG_IGNORE_GLOBAL_SETTING) 在 Android 14+
-         *  （ColorOS 实测）不再被尊重——系统「触摸振动」总开关一关整条
-         *  通道静默；View.playSoundEffect 同样受「触摸提示音」开关拦截。
-         *  自播通道摆脱这两个总开关，音量仍跟系统。注意：#30-2 的系统
-         *  键击音走 AudioManager.playSoundEffect 直调，真机实测（验收
-         *  2026-09-26）不受「触摸提示音」开关影响，仅音量/静音兜底。 */
+         *  声音走 ToneGenerator/AudioManager 自播；振动按 ROM 分通道：
+         *  - 小米/红米/POCO（HyperOS）：走 View 系统触感
+         *    performHapticFeedback(系统预设常量) 且不传 FLAG_IGNORE_*，
+         *    弱/中/强三档分别用 CLOCK_TICK/KEYBOARD_TAP/VIRTUAL_KEY，
+         *    波形、系统开关与强度档都由 HyperOS 决定（对齐 phoneeditor
+         *    光标移动工具的已验证做法），手感与系统键盘一致。
+         *  - 其余 ROM：保留 Vibrator 裸波形。原先 View 层的
+         *    performHapticFeedback(FLAG_IGNORE_GLOBAL_SETTING) 在 Android 14+
+         *    （ColorOS 实测）不再被尊重——系统「触摸振动」总开关一关整条
+         *    通道静默；自播通道不受影响，音量/强度仍由本应用设置控制。
+         *  View.playSoundEffect 同样受「触摸提示音」开关拦截，所以声音不
+         *  走 View；#30-2 的系统键击音走 AudioManager.playSoundEffect 直调，
+         *  真机实测（验收 2026-09-26）不受该开关影响，仅音量/静音兜底。 */
         @JavascriptInterface
         fun keyFeedback(token: String) = guarded(token, limited = false) {
             if (readKeyHapticEnabled(this@FeelimeService)) playKeyHaptic()
@@ -4504,7 +4510,9 @@ class FeelimeService : InputMethodService(), AsrEngine.Listener, InkEngineListen
             val loaded = engine.lastHardLoadAtMs
             if (loaded > 0L && loaded != lastVoiceReadyHapticLoadMs.get()) {
                 lastVoiceReadyHapticLoadMs.set(loaded)
-                playKeyHaptic()
+                // 语音就绪是提示震，不是按键：保持原波形曲线（与按键强度档
+                // 同源），不跟 HyperOS 的按键系统触感一起换成键盘 tick。
+                playKeyHaptic(systemKeyboardEffect = false)
             }
         }
 
@@ -4521,7 +4529,24 @@ class FeelimeService : InputMethodService(), AsrEngine.Listener, InkEngineListen
             }
         }
 
-        private fun playKeyHaptic() {
+        /** [systemKeyboardEffect]=false 仅供「语音就绪」提示震沿用原曲线；
+         *  按键与跟随按键开关的光标反馈都走系统语义（HyperOS 分支）。 */
+        private fun playKeyHaptic(systemKeyboardEffect: Boolean = true) {
+            if (systemKeyboardEffect && KeyHaptics.usesSystemKeyboardEffect(Build.MANUFACTURER)) {
+                // 对齐 HyperOS 系统键盘的做法：View 预设触感 + 系统常量，
+                // 不传 FLAG_IGNORE_GLOBAL_SETTING / FLAG_IGNORE_VIEW_SETTING。
+                // 这两个标志会绕过系统设置，HyperOS 上反而静默；只有让系统
+                // 自己处理，波形/强度才会跟随系统键盘震动设置。
+                // 弱/中/强三档映射到三种系统预设，而非自己拼振幅波形。
+                main.post {
+                    runCatching {
+                        val view = window?.window?.decorView
+                        val constant = KeyHaptics.feedbackConstant(readKeyHapticStrength(this@FeelimeService))
+                        view?.performHapticFeedback(constant)
+                    }
+                }
+                return
+            }
             runCatching {
                 val vibrator = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                     (getSystemService(VibratorManager::class.java))?.defaultVibrator
@@ -4530,8 +4555,8 @@ class FeelimeService : InputMethodService(), AsrEngine.Listener, InkEngineListen
                     (getSystemService(VIBRATOR_SERVICE) as? Vibrator)
                 }
                 if (vibrator == null || !vibrator.hasVibrator()) return
-                // 波形 one-shot 而非 createPredefined(EFFECT_CLICK)：预定义
-                // 效果在 MIUI 上静默无效（真机实录 2026-09-27，验收反馈
+                // 非 HyperOS 分支：波形 one-shot 而非 createPredefined(EFFECT_CLICK)：
+                // 预定义效果在 MIUI 上静默无效（真机实录 2026-09-27，验收反馈
                 // 「震动无效」）——MIUI 对 VibrationEffect 预定义语义的支持
                 // 参差，裸波形全 ROM 可用。丢掉新马达的 click 曲线精细度，
                 // 换确定性。强度与时长独立；无幅度控制的马达只应用时长。
@@ -5904,7 +5929,9 @@ class FeelimeService : InputMethodService(), AsrEngine.Listener, InkEngineListen
         fun clearClipboard(token: String) = guarded(token, limited = true) {
             clipboardStore.clear()
             main.post {
-                if (InputExperiencePrefs.enabled(this@FeelimeService, "clipboardClearHaptic") && readKeyHapticEnabled(this@FeelimeService)) playKeyHaptic()
+                // 清空确认是提示震而非按键，沿用原波形（同 voiceReadyHaptic）。
+                if (InputExperiencePrefs.enabled(this@FeelimeService, "clipboardClearHaptic") && readKeyHapticEnabled(this@FeelimeService))
+                    playKeyHaptic(systemKeyboardEffect = false)
                 pushClipboard()
             }
         }
