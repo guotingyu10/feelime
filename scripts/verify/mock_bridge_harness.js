@@ -1109,6 +1109,9 @@ class MockNative {
     deleteCandidate(revision, candidateId, token) {
         this._record('deleteCandidate', [revision, candidateId, token]);
     }
+    disableCandidate(word, token) {
+        this._record('disableCandidate', [word, token]);
+    }
     of(method) {
         return this.calls.filter(c => c.method === method);
     }
@@ -1320,6 +1323,16 @@ class KeyboardWorld {
                 pairedEn: '([{"',
                 // toast 停留时长（与 SettingsBridge.readToastMs 的 1600 默认对齐）。
                 toastMs: 1600,
+                // 删除自选词后的提示（与 SettingsBridge.readDeleteToast 的 false 默认对齐）。
+                deleteToast: false,
+                // 选词一次（与 SettingsBridge.readPickOnce 的 true 默认对齐）。
+                pickOnce: true,
+                // 收起键位置（与 SettingsBridge.readHideSide 的 left 默认对齐）。
+                hideSide: 'left',
+                // 隐藏键盘收回按钮开关（与 SettingsBridge.readHideKeyHidden 的 true 默认对齐）。
+                hideKeyHidden: true,
+                // 禁词表（与 SettingsBridge.readDisabledCandidates 的空表默认对齐）。
+                disabledCandidates: [],
                 orientation: 'portrait',
                 engineDataReady: { pinyin: true, 'double-pinyin': true, japanese: true, french: true, russian: true },
             },

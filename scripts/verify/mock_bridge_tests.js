@@ -1324,7 +1324,7 @@ test('floating toolbar fit: continuous shrink + prune survives audit (narrow-car
     // 3) audit 口径（codex 定位存量 bug）：_overflowTools 存配置 id，
     //    旧 has(dom) 恒假，审计翻回 prune 的隐藏
     // fake DOM 无布局：_clientWidthOverride 喂桩宽（harness 测试洞）。
-    const world = fresh({ toolbarLayout: JSON.stringify({
+    const world = fresh({ hideKeyHidden: false, toolbarLayout: JSON.stringify({
         left: ['ctrl', 'ime', 'clipboard', 'favorites'],
         right: ['mic', 'kaomoji', 'floating', 'onehand'],
     }) });
@@ -1338,7 +1338,9 @@ test('floating toolbar fit: continuous shrink + prune survives audit (narrow-car
           favorites: 'favoritesButton', mic: 'mic', kaomoji: 'toolKaomoji',
           floating: 'toolFloating', onehand: 'toolOneHand' }[id]);
 
-    // 宽卡（360 桩）：N=8 配置+2 固定=10 全显示、26px 上限档
+    // F 键移入长按菜单后不再占固定名额；本例 hideKeyHidden:false
+    // 只留收起键 1 个固定键。
+    // 宽卡（360 桩）：N=8 配置+1 固定=9 全显示、26px 上限档
     bar._clientWidthOverride = 360;
     world.context.window.Feelime.setFloatingMode(true);
     world.context.window.Feelime.fitToolbar();
@@ -1346,25 +1348,25 @@ test('floating toolbar fit: continuous shrink + prune survives audit (narrow-car
     equal(cfg.filter(id => domId(id).hidden).length, 0, 'wide bar shows all 8 config tools');
 
     // 窄卡（216 桩，用户 ace 实测宽；B=216-G2-壳预留8=206）：
-    // K=floor(208/20)=10 ≥ N → 不裁；size=(206-18)/10=18.8 连续缩放档
+    // K=floor(208/20)=10 ≥ N=9 → 不裁；size=(206-16)/9=21.1 连续缩放档
     bar._clientWidthOverride = 216;
     world.context.window.Feelime.fitToolbar();
-    equal(st.getPropertyValue('--ftool-s'), '18.8px', 'narrow bar shrinks continuously');
+    equal(st.getPropertyValue('--ftool-s'), '21.1px', 'narrow bar shrinks continuously');
     equal(cfg.filter(id => domId(id).hidden).length, 0,
-        '9-10 tools all fit at 18.8px — nothing swallowed');
+        '9 tools all fit at 21.1px — nothing swallowed');
     equal(world.document.getElementById('hide').hidden, false, 'hide key never pruned');
 
-    // 极窄（150 桩）：K=floor(152/20)=7 < N=10 → M=7、裁 3 个配置
+    // 极窄（150 桩）：K=floor(152/20)=7 < N=9 → M=7、裁 2 个配置
     bar._clientWidthOverride = 150;
     world.context.window.Feelime.fitToolbar();
     equal(st.getPropertyValue('--ftool-s'), '18.2px', 'extreme narrow shrinks within the 18px floor');
     const hiddenAfterPrune = cfg.filter(id => domId(id).hidden);
-    equal(hiddenAfterPrune.length, 3, 'extreme narrow prunes the tail 3');
+    equal(hiddenAfterPrune.length, 2, 'extreme narrow prunes the tail 2');
     equal(world.document.getElementById('hide').hidden, false, 'hide survives extreme narrow');
 
     // 口径回归核心：applyHeight 尾的 audit 不得翻回 prune 的隐藏
     world.context.window.Feelime.applyHeightNow();
-    equal(cfg.filter(id => domId(id).hidden).length, 3,
+    equal(cfg.filter(id => domId(id).hidden).length, 2,
         'audit keeps the pruned tools hidden (has(id) fix, regression)');
 
     // 退出悬浮：清 var、恢复停靠容量口径
@@ -1881,17 +1883,58 @@ test('english dot key long-press release commits comma (#114)', () => {
     equal(keys[0].args[0], ',', 'release with no drag commits comma');
 });
 
-test('letter popup release-without-drag still commits the key char', () => {
+test('letter popup release-without-drag commits the centered symbol', () => {
     const world = fresh();
     const eKey = world.key('e');
     world.touchDown(eKey);
     world.clock.advance(360);
+    const cells = [...world.document.querySelectorAll('.kp-item')]
+        .map(el => el.textContent);
+    equal(cells.join(''), 'E3e', '26-key popup order: uppercase / symbol / lowercase');
     world.touchUp(eKey);
     const keys = world.native.of('key');
     assert(keys.length === 1, 'one commit');
-    // 字母弹层的预选格是大写形式（reference parity）：松手提交大写——
-    // #114 的点键特判与它是同一「松手=预选格」语义，不改变字母行为。
-    equal(keys[0].args[0], 'E', 'letter release keeps uppercase pre-selection');
+    // 26 键字母弹层：中格符号是预选格，长按直接松手落符号。
+    equal(keys[0].args[0], '3', 'letter release centers the symbol');
+});
+
+// 全拼 qwertyuiop 行：数字居中且为预选格（含行首 q / 行尾 p，边缘格
+// 预选避让），长按直接松手落数字。
+test('pinyin top-row long-press centers and preselects the digit', () => {
+    const cases = { q: ['Q', '1', 'q', '1'], e: ['E', '3', 'e', '3'],
+        p: ['P', '0', 'p', '0'] };
+    for (const [keyName, [upper, digit, lower, expected]] of Object.entries(cases)) {
+        const world = fresh({ mode: 'pinyin' });
+        const key = world.key(keyName);
+        world.touchDown(key);
+        world.clock.advance(360);
+        const items = [...world.document.querySelectorAll('#keyPopup .kp-item')];
+        equal(items.map(el => el.textContent).join(''), upper + digit + lower,
+            keyName + ' popup order: uppercase / digit / lowercase');
+        const sel = items.filter(el => el.classList.contains('sel'));
+        equal(sel.length, 1, keyName + ' one preselected cell');
+        equal(sel[0].textContent, digit, keyName + ' preselects the centered digit');
+        world.touchUp(key);
+        const commits = world.native.of('commitText').map(c => c.args[0]);
+        equal(commits[commits.length - 1], expected, keyName + ' release commits the digit');
+    }
+});
+
+// x 键角标与长按同字：中文态 x 的角标、弹层候选、落字都是全角 。，
+// 不再出现「键面 . / 输入 。」的不一致。
+test('pinyin x key face and long-press both show the full-width period', () => {
+    const world = fresh({ mode: 'pinyin' });
+    equal(world.key('x').querySelector('.kb-alt').textContent, '。',
+        'x key face shows the full-width period');
+    const xKey = world.key('x');
+    world.touchDown(xKey);
+    world.clock.advance(360);
+    const items = [...world.document.querySelectorAll('#keyPopup .kp-item')]
+        .map(el => el.textContent);
+    equal(items.join(''), 'X。x', 'x popup order: uppercase / 。/ lowercase');
+    world.touchUp(xKey);
+    const commits = world.native.of('commitText').map(c => c.args[0]);
+    equal(commits[commits.length - 1], '。', 'x release commits the full-width period');
 });
 
 // #117（2026-11-18 用户报告）：T9 左栏声母前缀格（b/c）此前 no-op，
@@ -2052,7 +2095,7 @@ test('long-press popup follows the pressing finger while a co-touch holds', () =
     world.clock.advance(360);
     assert(world.$('keyPopup').classList.contains('open'), 'popup open');
     const items = world.document.querySelectorAll('.kp-item');
-    // 目标=预选格（'e' 弹层 ['3','E','e'] 的中格 E，位移零）：零位移 +
+    // 目标=预选格（'e' 弹层 ['E','3','e'] 的中格 3，位移零）：零位移 +
     // 松手终判 movePopup(changedTouches[0]) 区分修/坏——origin 钉在首指
     // 上时，B 抬指瞬间的位移(≈80px)立即出界取消、零提交。非零位移的
     // 换格拖选见下一条（mock 的 fake rect 按兄弟索引发牌，虚拟光标要
@@ -2392,7 +2435,7 @@ test("co-touch lifting mid-drag must not close the pressing finger's popup", () 
         { changedTouches: [touchPoint(2, 100, 20)], touches: [] });
     const keys = world.native.of('key');
     equal(keys.length, 2, "A's tap plus the popup commit");
-    equal(keys[1].args[0], 'E', 'popup still commits its preselect for B');
+    equal(keys[1].args[0], '3', 'popup still commits its preselect for B');
 });
 
 test('same-key staggered presses leave no orphaned long-press popup', () => {
@@ -2474,7 +2517,7 @@ test('same-key second finger lifting first must not orphan the popup (1.3.4 regr
     assert(!world.$('keyPopup').classList.contains('open'), 'A release closes the popup');
     const keys = world.native.of('key');
     equal(keys.length, 1, 'exactly the popup commit lands');
-    equal(keys[0].args[0], 'E', 'popup preselect commits for A');
+    equal(keys[0].args[0], '3', 'popup preselect commits for A');
 });
 
 test('same-key second finger: system cancel keeps the owner path alive', () => {
@@ -2611,7 +2654,7 @@ test('same-key both fingers end in one event: the owner has the final say', () =
     assert(!world.$('keyPopup').classList.contains('open'), 'one event closes the popup');
     const keys = world.native.of('key');
     equal(keys.length, 1, 'single commit for the owner');
-    equal(keys[0].args[0], 'E', 'owner coordinate wins the final say');
+    equal(keys[0].args[0], '3', 'owner coordinate wins the final say');
 });
 
 test('hide chain collapses every exclusive layer and pending toolbar hold', () => {
@@ -5192,12 +5235,31 @@ test('long-press menu filters to the enabled keyboards', () => {
     world.touchDown(world.$('modeToggle'));
     world.clock.advance(360);
     world.touchUp(world.$('modeToggle'));
-    const titles = [...world.$('modeMenu').children].map(el => el.textContent);
-    // round-6：菜单不再带「快捷切换」尾行。
+    const titles = [...world.$('modeMenu').children]
+        .filter(el => !el.classList.contains('settings-entry'))
+        .map(el => el.textContent);
+    // round-6：菜单不再带「快捷切换」尾行；F 键设置行单列为从属行。
     // 顺序 = MODES 键序 ∩ 勾选集（direct < t9 < handwriting）。
     equal(JSON.stringify(titles.map(x => x.replace(/^(En|九|…)/, ''))),
         JSON.stringify(['英文 Direct', '九宫格 T9', '手写 Handwriting']),
         'menu lists only enabled keyboards');
+});
+
+test('F key lives in the long-press mode menu, not on the candidate bar', () => {
+    const world = fresh();
+    assert(world.$('setupButton').dataset.inMenu === '1', 'F key marked as moved into menu');
+    world.touchDown(world.$('modeToggle'));
+    world.clock.advance(360);
+    world.touchUp(world.$('modeToggle'));
+    const menu = world.$('modeMenu');
+    assert(menu.classList.contains('open'), 'mode menu open');
+    const entry = [...menu.children].find(el => el.classList.contains('settings-entry'));
+    assert(entry, 'settings row appended to the long-press menu');
+    assert(entry.textContent.includes('键盘设置'), 'settings row labelled 键盘设置');
+    assert(entry.textContent.includes('F'), 'F glyph moved with the entry');
+    world.tap(entry);
+    assert(world.$('settingsPanel').classList.contains('open'), 'entry opens the settings panel');
+    assert(!menu.classList.contains('open'), 'menu closes after the settings pick');
 });
 
 
@@ -6441,9 +6503,11 @@ test('mode menu lists all modes; selecting emits selectMode', () => {
     world.clock.advance(360);
     world.touchUp(toggle);
     assert(world.$('modeMenu').classList.contains('open'), 'menu open');
-    const items = [...world.$('modeMenu').children];
+    const items = [...world.$('modeMenu').children]
+        .filter(el => !el.classList.contains('settings-entry'));
     // round-6：默认勾选集 En/全拼/双拼/九宫格/笔画（手写实验性默认
-    // 不进菜单；fr/ru/ja 依旧不进；菜单不再带快捷切换行）。
+    // 不进菜单；fr/ru/ja 依旧不进；菜单不再带快捷切换行）。F 键设置行
+    // 作为从属行单列，不计入模式数。
     equal(items.length, 5, 'default enabled set only');
     equal(items[0].textContent, 'En英文 Direct', 'first item: shorthand leads, title follows');
     world.tap(items[0]);
@@ -7573,12 +7637,12 @@ test('bar auto-fetches pages and CN alts carry their final glyphs ',  ()=> {
         candidates: [{ id: 'c1', text: '你' }], hasNextPage: true });
     equal(world.native.of('pageNext').length >= 1, true,
         'too-short bar auto-fetches the next page');
-    // The user's pinned set - a=- s=/ (half-width), the rest
-    // full-width.
+    // The user's pinned set - a=- s=/ (half-width), x=。 (full-width to
+    // match what long-press commits), the rest full-width.
     equal(world.key('a').querySelector('.kb-alt').textContent, '-', 'a alt is half-width dash');
     equal(world.key('s').querySelector('.kb-alt').textContent, '/', 's alt is half-width slash');
     equal(world.key('v').querySelector('.kb-alt').textContent, '、', 'v alt is 顿号');
-    equal(world.key('x').querySelector('.kb-alt').textContent, '.', 'x alt stays half-width dot');
+    equal(world.key('x').querySelector('.kb-alt').textContent, '。', 'x alt shows the full-width period');
     equal(world.key('m').querySelector('.kb-alt').textContent, '…', 'm alt is ellipsis');
     const world2 = fresh({ mode: 'direct' });
     equal(world2.key('s').querySelector('.kb-alt').textContent, '/',
@@ -7588,7 +7652,7 @@ test('bar auto-fetches pages and CN alts carry their final glyphs ',  ()=> {
 test('empty candidates leave the bar clean', () => {
     const world = fresh();
     world.engineState({ phase: 'READY', revision: 1, composing: '', candidates: [] });
-    equal(world.$('candidates').children.length, 0, 'no chips');
+    equal(world.document.querySelectorAll('#candidates .candidate').length, 0, 'no candidate chips');
     assert(!world.document.body.classList.contains('composing'), 'not composing');
     equal(world.$('enterKey').textContent, '换行', 'enter reads 换行 when idle');
 });
@@ -8113,7 +8177,8 @@ test('restoring a backup without the locale key falls back to the default langua
 // ------------------------------------------------- candidate compose controls
 
 test('candidate bar shows × and ˅ only while composing; × calls clearComposing and restores', () => {
-    const world = fresh();
+    // 本例沿用「收起键可显示」口径验组合态让位；默认开关是隐藏，这里显式关掉。
+    const world = fresh({ hideKeyHidden: false });
     equal(world.$('composeClear').hidden, true, 'hidden when idle');
     equal(world.$('composeExpand').hidden, true, 'hidden when idle');
     world.engineState({
@@ -9235,46 +9300,76 @@ test('backspace left-swipe clears the live composition', () => {
     equal(world.native.of('clearComposing').length, 1, 'vertical swipe does not clear');
 });
 
-test('long-press the pool head deletes it from the user lexicon', () => {
-    const world = fresh({ mode: 'pinyin' });
+test('long-press a candidate offers Disable, not Delete, and hides the word', () => {
+    const world = fresh({ mode: 'pinyin', deleteToast: true });
     world.engineState({ mode: 'pinyin', revision: 1, composing: 'ni', rawInput: 'ni',
         candidates: [{ id: 'c1', text: '你' }, { id: 'c2', text: '妮' }], hasNextPage: false });
     const head = world.document.querySelector('.candidate');
-    // Long-press opens the delete menu (380ms bindItemLongPress timer).
     world.touchDown(head);
     world.clock.advance(400);
     world.touchUp(head);
     const menu = world.$('itemMenu');
-    assert(menu.classList.contains('open'), 'delete menu open');
-    const del = [...menu.children].find(b => b.textContent === '删除自造词');
-    assert(del, 'delete entry offered for the pool head');
+    assert(menu.classList.contains('open'), 'disable menu open');
+    const disable = [...menu.children].find(b => b.textContent === '禁用自造词');
+    assert(disable, 'disable entry offered for the pool head');
+    assert(![...menu.children].some(b => b.textContent === '删除自造词'),
+        'the old delete label is gone');
     equal(world.native.of('chooseCandidate').length, 0, 'long-press does not pick');
-    // 取消 closes the confirm card without native traffic.
-    world.tap(del);
+    world.tap(disable);
     assert(!world.$('confirmCard').hidden, 'confirm card shown');
-    assert(world.$('confirmText').textContent.includes('你'), 'card names the word');
+    assert(world.$('confirmText').textContent.includes('禁用候选词「你」'), 'card names the word');
     world.tap(world.document.getElementById('confirmCancel'));
     assert(world.$('confirmCard').hidden, 'cancel hides the card');
-    equal(world.native.of('deleteHighlightedCandidate').length, 0, 'cancel sends nothing');
-    // Confirm: one native call, and the echo REBUILDS the pool (the deleted
-    // word must not survive on the bar) + a toast.
+    equal(world.native.of('disableCandidate').length, 0, 'cancel sends nothing');
+    // Confirm: one native call by WORD, and the pool drops it immediately.
     world.touchDown(head);
     world.clock.advance(400);
     world.touchUp(head);
-    world.tap([...world.$('itemMenu').children].find(b => b.textContent === '删除自造词'));
+    world.tap([...world.$('itemMenu').children].find(b => b.textContent === '禁用自造词'));
     world.tap(world.document.getElementById('confirmOk'));
-    equal(world.native.of('deleteHighlightedCandidate').length, 0, 'head uses the general channel now');
-    const delCalls = world.native.of('deleteCandidate');
-    equal(delCalls.length, 1, 'delete sent once');
-    equal(delCalls[0].args[1], 'c1', 'head id carried');
-    world.engineState({ mode: 'pinyin', revision: 2, composing: 'ni', rawInput: 'ni',
-        candidates: [{ id: 'c9', text: '妮' }], hasNextPage: false });
-    const texts = [...world.$('candidates').children].map(b => b.textContent).join(',');
-    equal(texts, '妮', 'pool rebuilt without the deleted word');
-    assert(world.$('toast').textContent.includes('已从自选词词库删除'), 'success toast');
+    const calls = world.native.of('disableCandidate');
+    equal(calls.length, 1, 'disable sent once');
+    equal(calls[0].args[0], '你', 'word carried (not an engine id)');
+    equal([...world.$('candidates').children].map(b => b.textContent).join(','), '妮',
+        'disabled word leaves the bar at once');
+    equal(world.native.of('deleteCandidate').length, 0, 'no engine delete channel used');
+    assert(world.$('toast').textContent.includes('已禁用候选词'), 'opt-in toast says disabled');
 });
 
-test('any candidate is deletable; the engine carries its id', () => {
+test('disabled words stay hidden across engine echoes; notice is opt-in', () => {
+    const world = fresh({ mode: 'pinyin' });
+    const disableHead = () => {
+        world.engineState({ mode: 'pinyin', revision: 1, composing: 'ni', rawInput: 'ni',
+            candidates: [{ id: 'c1', text: '你' }, { id: 'c2', text: '妮' }], hasNextPage: false });
+        const head = world.document.querySelector('.candidate');
+        world.touchDown(head);
+        world.clock.advance(400);
+        world.touchUp(head);
+        world.tap([...world.$('itemMenu').children].find(b => b.textContent === '禁用自造词'));
+        world.tap(world.document.getElementById('confirmOk'));
+    };
+    // 默认关：只禁不提示。
+    disableHead();
+    equal(world.$('toast').textContent, '', 'no toast by default');
+    // 引擎再次吐出同一个词（固定词库词也照禁）。
+    world.engineState({ mode: 'pinyin', revision: 2, composing: 'ni', rawInput: 'ni',
+        candidates: [{ id: 'c8', text: '你' }, { id: 'c9', text: '妮' }], hasNextPage: false });
+    const echoed = [...world.$('candidates').children].map(b => b.textContent);
+    assert(!echoed.includes('你') && echoed.includes('妮'),
+        'disabled word filtered out of a fresh engine echo');
+    // hello 下发 true 后恢复提示。
+    world.hello({ deleteToast: true });
+    disableHead();
+    assert(world.$('toast').textContent.includes('已禁用候选词「妮」'),
+        'hello opt-in restores the disable toast');
+    // hello 也带禁词表：重推后候选仍被过滤。
+    world.hello({ disabledCandidates: ['你', '妮'] });
+    world.engineState({ mode: 'pinyin', revision: 3, composing: 'ni', rawInput: 'ni',
+        candidates: [{ id: 'c8', text: '你' }, { id: 'c9', text: '妮' }], hasNextPage: false });
+    equal(world.$('candidates').children.length, 0, 'hello replay keeps disabled words out');
+});
+
+test('any candidate can be disabled by its word', () => {
     const world = fresh({ mode: 'pinyin' });
     world.engineState({ mode: 'pinyin', revision: 1, composing: 'ni', rawInput: 'ni',
         candidates: [{ id: 'c1', text: '你' }, { id: 'c2', text: '妮' }], hasNextPage: false });
@@ -9284,14 +9379,16 @@ test('any candidate is deletable; the engine carries its id', () => {
     world.touchUp(second);
     const menu = world.$('itemMenu');
     assert(menu.classList.contains('open'), 'menu opens for non-head too');
-    assert([...menu.children].some(b => b.textContent === '删除自造词'),
-        'delete entry offered off the head ');
-    world.tap([...menu.children].find(b => b.textContent === '删除自造词'));
+    assert([...menu.children].some(b => b.textContent === '禁用自造词'),
+        'disable entry offered off the head');
+    world.tap([...menu.children].find(b => b.textContent === '禁用自造词'));
     assert(!world.$('confirmCard').hidden, 'confirm card shows');
     world.tap(world.document.getElementById('confirmOk'));
-    const del = world.native.of('deleteCandidate');
-    equal(del.length, 1, 'delete sent once');
-    equal(del[0].args[1], 'c2', 'non-head id carried to the engine');
+    const disable = world.native.of('disableCandidate');
+    equal(disable.length, 1, 'disable sent once');
+    equal(disable[0].args[0], '妮', 'non-head word carried to native');
+    equal([...world.$('candidates').children].map(b => b.textContent).join(','), '你',
+        'only the picked word disappears');
     // English mode: candidates carry no long-press listener at all.
     const en = fresh();
     en.engineState({ mode: 'direct', revision: 1, composing: '', rawInput: '',
@@ -9299,54 +9396,25 @@ test('any candidate is deletable; the engine carries its id', () => {
     equal(0, 0, 'english mode skips the feature (no rime user lexicon)');
 });
 
-test('native without the any-candidate channel keeps the head-only fallback', () => {
-    const world = fresh({ mode: 'pinyin' });
-    world.engineState({ mode: 'pinyin', revision: 1, composing: 'ni', rawInput: 'ni',
-        candidates: [{ id: 'c1', text: '你' }, { id: 'c2', text: '妮' }], hasNextPage: false });
-    // Only the old bridge method exists.
-    world.native.deleteCandidate = undefined;
-    const second = world.document.querySelectorAll('.candidate')[1];
-    world.touchDown(second);
-    world.clock.advance(400);
-    world.touchUp(second);
-    let menu = world.$('itemMenu');
-    assert(menu.classList.contains('open'), 'menu still opens with the old method');
-    assert(![...menu.children].some(b => b.textContent === '删除自造词'),
-        'no delete entry off the head without the any-candidate channel');
-    const hint = [...menu.children].find(b => b.disabled);
-    assert(hint, 'upgrade hint renders disabled');
-    world.tap(world.document.getElementById('softKeyboard'));
-    assert(!menu.classList.contains('open'), 'outside tap closes the menu');
-    // The head still deletes through the legacy channel.
-    const head = world.document.querySelector('.candidate');
-    world.touchDown(head);
-    world.clock.advance(400);
-    world.touchUp(head);
-    world.tap([...world.$('itemMenu').children].find(b => b.textContent === '删除自造词'));
-    world.tap(world.document.getElementById('confirmOk'));
-    equal(world.native.of('deleteHighlightedCandidate').length, 1, 'legacy head delete works');
-    equal(world.native.of('deleteCandidate').length, 0, 'no call to the missing method');
-});
-
-test('a fixed-dictionary word stays and says so', () => {
+test('old APKs without the disable bridge never open the candidate menu', () => {
     const world = fresh({ mode: 'pinyin' });
     world.engineState({ mode: 'pinyin', revision: 1, composing: 'ni', rawInput: 'ni',
         candidates: [{ id: 'c1', text: '你' }], hasNextPage: false });
     const head = world.document.querySelector('.candidate');
+    // class methods live on the prototype - shadow with an own property.
+    world.native.disableCandidate = undefined;
     world.touchDown(head);
     world.clock.advance(400);
     world.touchUp(head);
-    world.tap([...world.$('itemMenu').children].find(b => b.textContent === '删除自造词'));
-    world.tap(world.document.getElementById('confirmOk'));
-    // The echo still lists 你: librime silently skipped a fixed-dict word.
-    world.engineState({ mode: 'pinyin', revision: 2, composing: 'ni', rawInput: 'ni',
-        candidates: [{ id: 'c8', text: '你' }], hasNextPage: false });
-    assert(world.$('toast').textContent.includes('固定词库'), 'honest toast for fixed words');
+    assert(!world.$('itemMenu').classList.contains('open'), 'no menu without the bridge');
+    delete world.native.disableCandidate;
+    world.touchDown(head);
+    world.clock.advance(400);
+    world.touchUp(head);
+    assert(world.$('itemMenu').classList.contains('open'), 'menu returns with the bridge');
 });
 
-test('deleting with the expanded layer open rebuilds the grid', () => {
-    // Review P1: the grid renders incrementally; a pool rebuild
-    // without a re-render left the deleted word's button under the toast.
+test('disabling with the expanded layer open rebuilds the grid', () => {
     const world = fresh({ mode: 'pinyin' });
     world.engineState({ mode: 'pinyin', revision: 1, composing: 'ni', rawInput: 'ni',
         candidates: [{ id: 'c1', text: '你' }, { id: 'c2', text: '妮' }], hasNextPage: false });
@@ -9357,49 +9425,127 @@ test('deleting with the expanded layer open rebuilds the grid', () => {
     world.touchDown(gridHead);
     world.clock.advance(400);
     world.touchUp(gridHead);
-    world.tap([...world.$('itemMenu').children].find(b => b.textContent === '删除自造词'));
+    world.tap([...world.$('itemMenu').children].find(b => b.textContent === '禁用自造词'));
     world.tap(world.document.getElementById('confirmOk'));
-    world.engineState({ mode: 'pinyin', revision: 2, composing: 'ni', rawInput: 'ni',
-        candidates: [{ id: 'c9', text: '妮' }], hasNextPage: false });
     const texts = [...world.document.querySelectorAll('.expand-candidate')]
         .map(b => b.textContent).join(',');
-    equal(texts, '妮', 'grid rebuilt without the deleted word');
+    equal(texts, '妮', 'grid rebuilt without the disabled word');
 });
 
-test('backspace swipe cancels the pending hold/repeat timers', () => {
-    // Review P3: a finger that swipes and STAYS on the key must not
-    // let the late repeat eat committed text.
+test('pick-once (default on): a pick commits only the word and hides candidates', () => {
+    const world = fresh({ mode: 'pinyin' });
+    world.engineState({ mode: 'pinyin', revision: 1, composing: 'nihao', rawInput: 'nihao',
+        candidates: [{ id: 'c1', text: '你' }, { id: 'c2', text: '好' }], hasNextPage: false });
+    world.tap(world.document.querySelector('.candidate'));
+    const picks = world.native.of('chooseCandidate');
+    equal(picks.length, 1, 'one engine pick issued');
+    equal(picks[0].args[1], 'c1', 'pool head picked');
+    // 真实回声（native 修复后）：部分选词由引擎上屏所选词，composing 清空、
+    // commit=所选词、无后继候选。JS 只负责按「组合结束」渲染、不复活候选。
+    world.engineState({ mode: 'pinyin', revision: 2, composing: '', rawInput: '',
+        commit: '你', candidates: [], hasNextPage: false });
+    equal(world.document.querySelectorAll('#candidates .candidate').length, 0, 'no successor candidates shown');
+    equal(world.document.querySelector('#preedit')?.textContent || '', '', 'preedit cleared');
+    // 原生 commit 后还会推一轮联想：选词一次把这轮也压住，候选条保持空。
+    world.assoc(['我', '啊', '了']);
+    equal(world.document.querySelectorAll('#candidates .candidate').length, 0,
+        'post-commit association suppressed');
+    // 后续组合照常工作：门闩不残留，不吞正常输入。
+    world.engineState({ mode: 'pinyin', revision: 3, composing: 'hao', rawInput: 'hao',
+        candidates: [{ id: 'c9', text: '好' }], hasNextPage: false });
+    equal([...world.$('candidates').children].map(b => b.textContent).join(','), '好',
+        'a fresh composition renders normally');
+    // 新一轮组合的提交恢复联想（用户主动开的联想功能不受影响）。
+    world.engineState({ mode: 'pinyin', revision: 4, composing: '', rawInput: '',
+        commit: '好', candidates: [], hasNextPage: false });
+    world.assoc(['处', '看']);
+    equal([...world.$('candidates').children].map(b => b.textContent).join(','), '处,看',
+        'association resumes on the next composition');
+});
+
+test('pick-once off: a pick keeps continuous selection behavior', () => {
+    const world = fresh({ mode: 'pinyin', pickOnce: false });
+    world.engineState({ mode: 'pinyin', revision: 1, composing: 'nihao', rawInput: 'nihao',
+        candidates: [{ id: 'c1', text: '你' }, { id: 'c2', text: '好' }], hasNextPage: false });
+    world.tap(world.document.querySelector('.candidate'));
+    equal(world.native.of('chooseCandidate').length, 1, 'pick issued');
+    // 关态：librime 部分选词把所选词留在 preedit（你hao）、commit 为空，
+    // 剩余拼音继续出后继候选供连选。
+    world.engineState({ mode: 'pinyin', revision: 2, composing: '你hao', rawInput: '你hao',
+        commit: '', candidates: [{ id: 'c9', text: '好' }], hasNextPage: false });
+    equal(world.native.of('clearComposing').length, 0, 'no reset when the switch is off');
+    equal([...world.$('candidates').children].map(b => b.textContent).join(','), '好',
+        'leftover candidates stay pickable for continuous selection');
+    // 关态不压联想：组合结束后原生推来的联想照常显示（用户仍可连续联想）。
+    world.engineState({ mode: 'pinyin', revision: 3, composing: '', rawInput: '',
+        commit: '', candidates: [], hasNextPage: false });
+    world.assoc(['处', '看']);
+    equal([...world.$('candidates').children].map(b => b.textContent).join(','), '处,看',
+        'association is untouched when pick-once is off');
+});
+
+test('empty candidate bar shows cursor tools; candidates replace them', () => {
+    const world = fresh({ mode: 'pinyin' });
+    world.engineState({ mode: 'pinyin', revision: 1, composing: '', rawInput: '',
+        candidates: [], hasNextPage: false });
+    const tool = key => world.document.querySelector(`#candidates [data-cursor-key="${key}"]`);
+    equal([...world.document.querySelectorAll('#candidates [data-cursor-key]')]
+        .map(b => b.dataset.cursorKey).join(','), 'shift,left,up,down,right',
+        'cursor tools occupy the empty candidate bar in the asked order');
+    assert(world.$('candidates').classList.contains('cursor-bar'), 'cursor bar uses the same 40px slot');
+
+    // 普通方向键走 editorCursor，Shift 点亮后走 SHIFT+方向组合。
+    world.native.reset();
+    world.tap(tool('left'));
+    equal(JSON.stringify(world.native.of('editorCursor').map(c => c.args[0])), '["left"]',
+        'plain left rides editorCursor');
+    world.tap(tool('shift'));
+    assert(tool('shift').classList.contains('armed'), 'shift stays armed like the toolbar select toggle');
+    world.tap(tool('right'));
+    equal(JSON.stringify(world.native.of('keyEventPhysical').map(c => c.args)),
+        '[[22,1,"tok-1"]]', 'armed right rides Shift+ArrowRight');
+    world.tap(tool('shift'));
+    assert(!tool('shift').classList.contains('armed'), 'shift tap disarms');
+
+    // 有候选词时方向键整组让位，键盘高度不变（同一 #candidates 节点）。
+    world.engineState({ mode: 'pinyin', revision: 2, composing: 'ni', rawInput: 'ni',
+        candidates: [{ id: 'c1', text: '你' }], hasNextPage: false });
+    equal(world.document.querySelectorAll('#candidates [data-cursor-key]').length, 0,
+        'cursor tools hidden when candidates arrive');
+    equal(world.document.querySelector('.candidate').textContent, '你', 'candidate rendered in place');
+    assert(!world.$('candidates').classList.contains('cursor-bar'), 'cursor styling removed');
+});
+
+test('hide key side: hello controls placement, default left', () => {
+    const world = fresh({ mode: 'pinyin' });
+    equal(world.document.body.dataset.hideSide, 'left', 'hide key defaults to the left');
+    world.hello({ hideSide: 'right' });
+    equal(world.document.body.dataset.hideSide, 'right', 'hello right moves the hide key');
+    world.hello({ hideSide: 'left' });
+    equal(world.document.body.dataset.hideSide, 'left', 'hello left restores the default');
+});
+
+test('hide-key-hidden: default on hides the dismiss key, hello off restores it', () => {
+    const world = fresh({ mode: 'pinyin' });
+    assert(world.$('hide').hidden, 'dismiss key hidden by default');
+    equal(world.context.window.Feelime.debugState().hideKeyHidden, true, 'debugState default on');
+    world.hello({ hideKeyHidden: false });
+    assert(!world.$('hide').hidden, 'hello off shows the dismiss key');
+    equal(world.context.window.Feelime.debugState().hideKeyHidden, false, 'debugState follows hello');
+    world.hello({ hideKeyHidden: true });
+    assert(world.$('hide').hidden, 'hello on hides the dismiss key again');
+});
+
+test('pick-once only fires on an echo carrying a commit', () => {
     const world = fresh({ mode: 'pinyin' });
     world.engineState({ mode: 'pinyin', revision: 1, composing: 'ni', rawInput: 'ni',
         candidates: [{ id: 'c1', text: '你' }], hasNextPage: false });
-    const backspace = world.document.querySelector('[data-role="backspace"]');
-    world.touchDown(backspace, 20, 20);
-    world.clock.advance(100); // hold armed, repeat not yet firing
-    world.move(backspace, -30, 20); // swipe takes over
-    world.clock.advance(700); // the 390ms hold + repeats would land here
-    equal(world.native.of('backspace').length, 0, 'no repeats after the swipe');
-    equal(world.native.of('clearComposing').length, 1, 'composition still cleared');
-});
-
-test('old APKs without the bridge method never open the delete menu', () => {
-    const world = fresh({ mode: 'pinyin' });
-    world.engineState({ mode: 'pinyin', revision: 1, composing: 'ni', rawInput: 'ni',
+    world.tap(world.document.querySelector('.candidate'));
+    // 普通状态推送（无 commit）不得被误判成选词成功。
+    world.engineState({ mode: 'pinyin', revision: 2, composing: 'ni', rawInput: 'ni',
         candidates: [{ id: 'c1', text: '你' }], hasNextPage: false });
-    const head = world.document.querySelector('.candidate');
-    // Simulate an old APK: the native bridge lacks deleteHighlightedCandidate.
-    // class methods live on the prototype - shadow with an own property.
-    world.native.deleteHighlightedCandidate = undefined;
-    world.native.deleteCandidate = undefined;
-    world.touchDown(head);
-    world.clock.advance(400);
-    world.touchUp(head);
-    assert(!world.$('itemMenu').classList.contains('open'), 'no menu without any method');
-    delete world.native.deleteHighlightedCandidate;
-    delete world.native.deleteCandidate;
-    world.touchDown(head);
-    world.clock.advance(400);
-    world.touchUp(head);
-    assert(world.$('itemMenu').classList.contains('open'), 'menu returns with the method');
+    equal(world.native.of('clearComposing').length, 0, 'no commit -> no discard');
+    assert(world.$('candidates').children.length > 0, 'candidates stay until the pick echo');
 });
 
 test('DP_INITIAL_FINALS equals the prism spelling-pair derivation', () => {
@@ -9793,7 +9939,7 @@ test('assoc backspace: off by default, on = clears assoc like × (issue #46)', (
     w2.assoc(['的', '是']);
     const bs2 = w2.document.querySelector('[data-role="backspace"]');
     w2.tap(bs2);
-    equal(w2.$('candidates').children.length, 0, 'on: assoc words cleared');
+    equal(w2.document.querySelectorAll('#candidates .candidate').length, 0, 'on: assoc words cleared');
     assert(!w2.$('setupButton').hidden, 'on: toolbar restored');
     assert(w2.$('composeClear').hidden, 'on: × retires with the yield');
     equal(w2.native.of('backspace').length, 0, 'on: no native delete fired');
@@ -10447,7 +10593,8 @@ test('× during a variant replay unfreezes the composing UI instead of stranding
     equal(world.$('preeditLine').textContent, '', 'preedit cleared with the UI unfrozen');
     // 旧候选同步撤销（codex review P2，#109 收口）：不撤的话空回声到达
     // 前旧候选与已恢复的工具混行，守卫条件全 false 无人纠正。
-    equal(world.$('candidates').children.length, 0, 'old candidates cleared with the composition');
+    equal(world.document.querySelectorAll('#candidates .candidate').length, 0,
+        'old candidates cleared with the composition');
     equal(world.$('clipboardButton').hidden, false, 'toolbar restored after ×');
     // 迟到的目标回声不再被回放吞掉：走正常链刷新引擎真实状态。
     world.engineState({

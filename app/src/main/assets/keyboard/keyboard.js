@@ -431,8 +431,11 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
         "添加常用语": "Add phrase",
         "置顶": "Pin to top",
         "编辑": "Edit",
-        "删除自造词": "Delete learned word",
-        "该候选需升级 APK 后删除": "Update the app to delete this word.",
+        "禁用自造词": "Disable learned word",
+        "该候选需升级 APK 后禁用": "Update the app to disable this word.",
+        "禁用候选词「{0}」？（禁用后不再出现在候选列表）": "Disable “{0}”? It will no longer appear in candidates.",
+        "已禁用候选词「{0}」": "Disabled “{0}”.",
+        // 收藏词删除仍走旧通道，保留其文案。
         "从自选词词库删除「{0}」？（固定词库的词删不掉）": "Delete “{0}” from learned words? Built-in words cannot be deleted.",
         "「{0}」来自固定词库，无法删除": "“{0}” is a built-in word and cannot be deleted.",
         "已从自选词词库删除「{0}」": "Deleted “{0}” from learned words.",
@@ -528,7 +531,7 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
         });
     }
 
-    const KEYBOARD_VERSION = '3.76.24';
+    const KEYBOARD_VERSION = '3.76.34';
     const isShortCode = text => /^[0-9]{1,6}$/.test(text);
     const PAIR_OPEN_SYMBOLS = new Set(['(', '（', '[', '【', '{', '《', '「', '『']);
     // #39-12 收口：整屏级互斥视图注册表（单一事实源）。统计浮层、
@@ -1325,15 +1328,18 @@ const TOOLBAR_DEFAULT = { left: ['ctrl', 'ime'], right: ['clipboard', 'favorites
 
     // Chinese-mode alts carry their FINAL glyphs - mostly
     // full-width -/：；（）～“”、？！… but the ones the user pinned stay
-    // HALF-WIDTH (@ . # on Z X C). Re-pins the second row to
+    // HALF-WIDTH (@ # on Z C). Re-pins the second row to
     // the user's exact list (a=-, s=/; the rest full-width). Row 1 keeps
     // half-width digits and the punct slot (，main / 。alt) is handled
-    // separately. This replaces the older FULLWIDTH widening map: the
-    // table IS the committed value, so no flick-time rewrite can misfire.
+    // separately. X now carries the full-width 。to match what long-press
+    // actually commits (the punctuator used to turn a half-width . into 。,
+    // so the key face lied about the landing glyph). This replaces the older
+    // FULLWIDTH widening map: the table IS the committed value, so no
+    // flick-time rewrite can misfire.
     const CN_ALTS = {
         a: '-', s: '/', d: '：', f: '；', g: '（', h: '）', j: '～',
         k: '“', l: '”',
-        z: '@', x: '.', c: '#', v: '、', b: '？', n: '！', m: '…',
+        z: '@', x: '。', c: '#', v: '、', b: '？', n: '！', m: '…',
     };
 
     /* ===== Control-key layer ===== */
@@ -1960,6 +1966,32 @@ const TOOLBAR_DEFAULT = { left: ['ctrl', 'ime'], right: ['clipboard', 'favorites
             // toast 停留时长（设置页外观页滑杆 300-10000ms，默认 1600）。
             // keyNote 按键气泡不走这里，基准保持 1600ms，长文可延长。
             this.toastMs = 1600;
+            // 禁用候选词后的提示（设置页开关，默认关）：禁用本身照常执行。
+            this.deleteToast = false;
+            // 选词一次（默认开）：选词提交后结束组合、丢弃剩余未选输入，
+            // 候选条不再出现后继候选。hello 下发；旧 APK 无字段保持默认开。
+            this.pickOnce = true;
+            // 选词在途门闩：choosePoolCandidate 发出引擎选词后置位，等携带
+            // commit 的回声到达时消费。避免把「组合中按空格/标点确认头部」
+            // 之外的普通回声误判成选词成功。
+            this.pickOncePending = false;
+            // 丢弃在途门闩：选词回声置位，Reset 回声（组合空）解除；期间
+            // 一切残余组合回声都按组合已结束渲染，候选不会复活。
+            this.pickOnceDiscarding = false;
+            // 选词一次后连「联想词」也压住：原生 commit 后会再推一轮联想，
+            // 不挡的话候选条马上又出现别的词（真机复现）。下一次组合开始
+            // 才解除，用户主动开联想的连续联想行为不受影响。
+            this.pickOnceSuppressAssoc = false;
+            // 候选条空态的方向键工具：Shift + 左右上下，复用编辑面板的
+            // 光标通道；Shift 是 toggle（与工具栏「选择」同语义）。
+            this.candidateCursorSelecting = false;
+            // 收起键落点（left/right，默认 left）：hello 下发，设置页切换。
+            this.hideSide = 'left';
+            // 隐藏键盘收回按钮开关（默认开）：开启后隐藏 #hide，靠系统返回键收键盘。
+            this.hideKeyHidden = true;
+            // 禁词表（pref 持久化，hello 下发）：禁用的词在所有候选通道
+            // 都不再出现。按词面过滤，固定词库词同样可禁。
+            this.disabledCandidates = new Set();
             // 色彩模式（auto/light/dark）：真相源是 native pref theme_mode，
             // hello 下发、tile 循环上报。AGENTS.md「设置不走 localStorage」。
             this.themeMode = 'auto';
@@ -2262,7 +2294,12 @@ const TOOLBAR_DEFAULT = { left: ['ctrl', 'ime'], right: ['clipboard', 'favorites
             // #113 二轮：符号层底条 123 直达数字九宫格（与 ABC 同款静态键）。
             document.querySelector('[data-action="numpad"]').addEventListener('click', () => this.showNumpad());
             this.renderSymbolCats();
-            document.getElementById('setupButton').addEventListener('click', () => this.toggleSettingsPanel());
+            // F 键（用户 2026-12-21）从候选条移入模式长按菜单：元素保留
+            // 以兼容旧自动化/工具栏结构，但标记后由 CSS 从候选条移除；
+            // 真正的点击入口在 toggleModeMenu 尾部追加的「键盘设置」行。
+            const setupButton = document.getElementById('setupButton');
+            setupButton.dataset.inMenu = '1';
+            setupButton.addEventListener('click', () => this.toggleSettingsPanel());
             // #H 候选条形态快捷切换键（#87 顺带优化）：点按翻快捷对、
             // 长按完整模式菜单（软键盘 modeToggle 同交互）。菜单收起的
             // 落点点击由 modeMenuAnchor 的 _suppressClick 机制吞掉。
@@ -2512,7 +2549,10 @@ const TOOLBAR_DEFAULT = { left: ['ctrl', 'ime'], right: ['clipboard', 'favorites
             document.getElementById('favoriteScrim').addEventListener('click', () => this.closeConfirmCard());
             document.getElementById('confirmOk').addEventListener('click', () => {
                 const favorite = this.deleteFavorite;
-                if (!favorite) return this.deleteHighlightedCandidate();
+                if (!favorite) {
+                    if (this.disableTarget) return this.disableHighlightedCandidate();
+                    return this.deleteHighlightedCandidate();
+                }
                 this.closeConfirmCard();
                 this.call(() => Native.removeFavorite(favorite.id, this.token));
             });
@@ -6425,14 +6465,29 @@ const TOOLBAR_DEFAULT = { left: ['ctrl', 'ime'], right: ['clipboard', 'favorites
             // （用户裁定 2026-11-22：数字 + 对应字母大小写都要能选）。
             const group = button.dataset.group || '';
             const customItems = button._directOptions?.hold?.type === 'choices' ? button._directOptions.hold.items : null;
+            const alts = customItems ? [] : this.altCandidates(key);
+            // 26 键字母（唯一一个非字母角标）：左=大写、中=符号、右=小写。
+            // 中格符号也是预选格——长按直接松手即落符号；带重音/分组/外挂
+            // choices 的多格弹层保持原顺序，避免改变其既有选中语义。
+            const symbolCenter = !customItems && !group &&
+                /^\p{L}$/u.test(key) && alts.length === 1 &&
+                !/^\p{L}$/u.test(alts[0]);
+            // 全拼 qwertyuiop 行：数字角标居中且为预选格，长按直接松手落
+            // 数字。上一版重排已经把数字挪到中格，但行首 q / 行尾 p 仍走
+            // 「边缘格预选」，会把大写/小写抢回预选位——这里让整行统一。
+            const pinyinDigitRow = this.mode === 'pinyin' &&
+                /^[qwertyuiop]$/.test(key) && /^[0-9]$/.test(alts[0] || '');
             const chars = customItems ? customItems.map(item => item.text) : [
-                ...this.altCandidates(key).flatMap(char =>
+                ...alts.flatMap(char =>
                     /^\p{L}$/u.test(char) && char === char.toLowerCase()
                         ? [char, char.toUpperCase()] : [char]),
                 ...(group ? [...group].flatMap(ch => [ch.toUpperCase(), ch]) : []),
                 upper,
                 key,
             ].filter((v, i, all) => all.indexOf(v) === i);
+            if (symbolCenter && chars.length === 3) {
+                chars.splice(0, 3, upper, alts[0], key);
+            }
             const popup = document.getElementById('keyPopup');
             const inner = document.getElementById('keyPopupInner');
             inner.replaceChildren();
@@ -6462,13 +6517,14 @@ const TOOLBAR_DEFAULT = { left: ['ctrl', 'ime'], right: ['clipboard', 'favorites
             // #114（2026-11-17）：英文键盘点/逗号键长按松手默认提交逗号——
             // 主字符 . 单击就有，长按松手再落 . 等于白按；中文态同键松手
             // 本就提交句号，体验对齐。仅此一键特判：字母键的
-            // 「松手=取消回主字符」语义（看了备选不想要，松手原样）保持。
-            let anchor = upper;
+            // 「松手=预选格（中格符号）」语义保持。
+            let anchor = symbolCenter && chars.length === 3 ? chars[1] : upper;
+            if (pinyinDigitRow) anchor = alts[0];
             if (key === '.' && !this.chineseSymMode()) {
                 anchor = this.altCandidates(key)[0] || upper;
             }
             const rowKeys = [...button.parentElement.children].filter(el => el.classList && el.classList.contains('kb-key'));
-            const edge = /^\p{L}$/u.test(key)
+            const edge = !pinyinDigitRow && /^\p{L}$/u.test(key)
                 ? (rowKeys[0] === button ? cells[0]
                     : rowKeys[rowKeys.length - 1] === button ? cells[cells.length - 1] : null) : null;
             const selected = edge || cells.find(cell => cell.char === anchor) || cells[0];
@@ -6648,11 +6704,9 @@ const TOOLBAR_DEFAULT = { left: ['ctrl', 'ime'], right: ['clipboard', 'favorites
                 }
                 return;
             }
-            // the reference parity (soft_keyboard.js closePopup): the pre-selected
-            // cell is the uppercase form, so a release with no drag commits
-            // that pre-selection - "original spot" only falls back to the
-            // key's own character when the key-itself cell is the selected
-            // one. Every live selection has a cell here, no extra fallback.
+            // 26 键字母弹层的预选格是中格符号，长按直接松手落该符号；
+            // 拖动选中别的格则落那一格。"original spot" 只在预选格缺失时
+            // 退回键面字符，正常的活选中都有格，无需额外兜底。
             // In Chinese modes the pick must LAND as typed -
             // Native.key() would feed it to the composition engine (" became
             // nothing, J/j opened a pinyin preedit). commitText bypasses it,
@@ -9270,6 +9324,21 @@ const TOOLBAR_DEFAULT = { left: ['ctrl', 'ime'], right: ['clipboard', 'favorites
             this.floatResizeSession = null;
         }
 
+        /** 收起键落点：flex order 换位置，不改 DOM 顺序（设置页/面板头
+         *  的锚点仍按原节点查找）；默认 left，hello/快捷设置都会重跑。 */
+        applyHideSide() {
+            document.body.dataset.hideSide = this.hideSide === 'right' ? 'right' : 'left';
+        }
+
+        /** 隐藏键盘收回按钮：开关开启时整颗隐藏，组合/手写让位态仍沿用原规则。
+         *  只切 hidden 属性，不碰 DOM 锚点、不改候选条高度。 */
+        applyHideKeyVisibility() {
+            const el = document.getElementById('hide');
+            if (!el) return;
+            el.hidden = this.hideKeyHidden || this.composing ||
+                (this.mode === 'handwriting' && !!this.inkBarActive);
+        }
+
         applyOneHand() {
             const level = Number(this.oneHand) || 0;
             // 记忆用过的侧（#38 直达切换）：开关键不再三档循环，单击
@@ -9775,9 +9844,10 @@ const TOOLBAR_DEFAULT = { left: ['ctrl', 'ime'], right: ['clipboard', 'favorites
             const gapRaw = typeof getComputedStyle === 'function'
                 ? getComputedStyle(bar).gap : '';
             const GAP = parseFloat(gapRaw) || 0;
-            const BTN = setup.offsetWidth || 32;
+            const setupW = setup.dataset.inMenu === '1' ? 0 : setup.offsetWidth;
+            const BTN = (setupW || hide.offsetWidth) || 32;
             const back = document.getElementById('voiceReturn');
-            const avail = bar.clientWidth - setup.offsetWidth - hide.offsetWidth
+            const avail = bar.clientWidth - setupW - hide.offsetWidth
                 - (back && back.offsetWidth ? back.offsetWidth + GAP : 0)
                 - GAP * 2;
             return Math.max(1, Math.floor(avail / (BTN + GAP)));
@@ -9812,7 +9882,8 @@ const TOOLBAR_DEFAULT = { left: ['ctrl', 'ime'], right: ['clipboard', 'favorites
             // 的栏上 .tool）+ toolbarLeft/Right 配置数。
             const domIds = Object.values(TOOL_CATALOG);
             const fixedCount = [...bar.querySelectorAll('.tool')]
-                .filter(el => el.parentNode === bar && !el.hidden && el.id && domIds.indexOf(el.id) < 0).length;
+                .filter(el => el.parentNode === bar && !el.hidden && el.id &&
+                    el.dataset.inMenu !== '1' && domIds.indexOf(el.id) < 0).length;
             const nCfg = this.toolbarLeft.length + this.toolbarRight.length;
             const N = fixedCount + nCfg;
             if (N < 1) return;
@@ -10462,8 +10533,21 @@ const TOOLBAR_DEFAULT = { left: ['ctrl', 'ime'], right: ['clipboard', 'favorites
                 }
                 menu.append(button);
             });
-            // M4: 键盘设置 moved out of the menu to the toolbar setupButton;
-            // Moved the theme row into that settings panel too.
+            // F 键（键盘设置）2026-12-21 起从候选条移回本长按菜单：
+            // 尾部从属行，点它打开同一个快捷设置面板。
+            const settingsRow = document.createElement('button');
+            settingsRow.className = 'settings-entry';
+            const fPrep = document.createElement('span');
+            fPrep.className = 'prep';
+            fPrep.textContent = 'F';
+            const fTitle = document.createElement('span');
+            fTitle.textContent = t('键盘设置');
+            settingsRow.append(fPrep, fTitle);
+            settingsRow.addEventListener('click', () => {
+                this.closeModeMenu();
+                this.toggleSettingsPanel();
+            });
+            menu.append(settingsRow);
             menu.scrollTop = 0; // scroll state must not leak between opens
             menu.classList.add('open');
             // ANCHOR-driven placement. Had the
@@ -11135,6 +11219,24 @@ const TOOLBAR_DEFAULT = { left: ['ctrl', 'ime'], right: ['clipboard', 'favorites
             this.maybeResumeCtrlView();
         }
 
+        /** 宿主光标四向：编辑面板、候选条空态方向键共用同一通道。
+         *  扩选态走 SHIFT+方向组合，普通态优先 editorCursor（与侧边条
+         *  同通道，终端 TYPE_NULL 亦兼容），旧壳回落无 meta 组合键。 */
+        sendCursorKey(way, selecting = false) {
+            const key = {
+                up: 'ArrowUp', down: 'ArrowDown',
+                left: 'ArrowLeft', right: 'ArrowRight',
+            }[way];
+            if (!key) return;
+            if (selecting) {
+                this.sendCombo(['Shift', key]);
+            } else if (typeof Native.editorCursor === 'function') {
+                this.call(() => Native.editorCursor(way, this.token));
+            } else {
+                this.sendCombo([key]);
+            }
+        }
+
         renderEditPanel() {
             const layer = document.getElementById('editLayer');
             if (!layer) return;
@@ -11174,24 +11276,7 @@ const TOOLBAR_DEFAULT = { left: ['ctrl', 'ime'], right: ['clipboard', 'favorites
             cell('cut', t("剪切"), { word: true, aria: '剪切' });
             cell('paste', t("粘贴"), { word: true, aria: '粘贴' });
 
-            const cursor = way => {
-                // 扩选态走组合层（SHIFT+方向），普通态 editorCursor
-                // （与侧边条/终端 cursor 语义同源；旧壳缺该桥时回落
-                // 无 meta 的组合层，keyEvent 通道很早就有）。
-                if (this.editSelecting) {
-                    this.sendCombo(['Shift', {
-                        up: 'ArrowUp', down: 'ArrowDown',
-                        left: 'ArrowLeft', right: 'ArrowRight',
-                    }[way]]);
-                } else if (typeof Native.editorCursor === 'function') {
-                    this.call(() => Native.editorCursor(way, this.token));
-                } else {
-                    this.sendCombo([{
-                        up: 'ArrowUp', down: 'ArrowDown',
-                        left: 'ArrowLeft', right: 'ArrowRight',
-                    }[way]]);
-                }
-            };
+            const cursor = way => this.sendCursorKey(way, this.editSelecting);
             const bind = (edit, handler) => {
                 const el = grid.querySelector(`[data-edit="${edit}"]`);
                 el.addEventListener('click', handler);
@@ -11963,10 +12048,28 @@ const TOOLBAR_DEFAULT = { left: ['ctrl', 'ime'], right: ['clipboard', 'favorites
             }
         }
 
+        /** 禁词按词面判定：固定词库词与自造词一视同仁。 */
+        isCandidateDisabled(candidate) {
+            return !!candidate &&
+                this.disabledCandidates.has(String(candidate.text || ''));
+        }
+
+        /** 禁词表变化（hello 回推）后立刻从池里剔除，条与展开层同步重绘。 */
+        applyDisabledCandidates() {
+            const before = (this.expandCandidates || []).length;
+            this.expandCandidates = (this.expandCandidates || [])
+                .filter(candidate => !this.isCandidateDisabled(candidate));
+            if (this.expandCandidates.length === before) return;
+            this.expandRenderedIds = [];
+            if (this.expanded) this.renderExpanded();
+            this.renderCandidates(this.lastEngineState || {});
+        }
+
         /** Merge one engine state's candidates into the strip (dedupe by id). */
         accumulateCandidates(state) {
             const known = new Set(this.expandCandidates.map(candidate => candidate.id));
             (state.candidates || []).forEach(candidate => {
+                if (this.isCandidateDisabled(candidate)) return;
                 if (!known.has(candidate.id)) this.expandCandidates.push(candidate);
             });
             this.expandHasNext = !!state.hasNextPage;
@@ -12217,6 +12320,11 @@ const TOOLBAR_DEFAULT = { left: ['ctrl', 'ime'], right: ['clipboard', 'favorites
                     writeSymbolUseCounts(counts);
                 })
                 : null;
+            // 选词一次（默认开）：置位在途门闩，等携带 commit 的选词回声
+            // 到达后结束组合、丢弃剩余未选输入（见 onEngineState 消费点）。
+            // 只在这个真正走引擎选词的通道置位；dyn:/fav:/alt: 已在上面
+            // 直接 commitText 返回，本就不留组合。
+            if (this.pickOnce) this.pickOncePending = true;
             this.call(revision => {
                 if (bumpSymbol) bumpSymbol();
                 return (hwSeq && typeof Native.hwChoose === 'function')
@@ -13092,6 +13200,48 @@ const TOOLBAR_DEFAULT = { left: ['ctrl', 'ime'], right: ['clipboard', 'favorites
             bar.classList.add('clipboard-hint');
         }
 
+        /** 候选池空态的方向键工具：复用编辑面板的宿主光标通道，占用
+         *  #candidates 同一行（40px），不额外增加键盘高度。DOM 顺序固定为
+         *  Shift / 左 / 上 / 下 / 右；视觉上 Shift 固定最左，四个方向键由
+         *  CSS margin-left:auto 顶到右侧。Shift 是选择 toggle，与工具栏的
+         *  「选择」同语义，点亮后方向键带 SHIFT 扩选。 */
+        renderCandidateCursorTools() {
+            const bar = document.getElementById('candidates');
+            if (!bar) return;
+            bar.classList.add('cursor-bar');
+            bar.replaceChildren();
+            const defs = [
+                ['shift', '⇧', '选择'],
+                ['left', '←', '光标左移'],
+                ['up', '↑', '光标上移'],
+                ['down', '↓', '光标下移'],
+                ['right', '→', '光标右移'],
+            ];
+            for (const [key, label, aria] of defs) {
+                const b = document.createElement('button');
+                // 不挂 .candidate：空态工具不是候选词，既有候选条测试与
+                // 长按/上屏通道都不该把它当成候选。
+                b.className = 'cursor-tool' +
+                    (key === 'shift' && this.candidateCursorSelecting ? ' armed' : '');
+                b.dataset.cursorKey = key;
+                b.textContent = label;
+                b.setAttribute('aria-label', t(aria));
+                b.setAttribute('data-i18n-aria-label', aria);
+                if (key === 'shift') b.setAttribute('aria-pressed', String(!!this.candidateCursorSelecting));
+                b.addEventListener('click', () => {
+                    if (key === 'shift') {
+                        this.candidateCursorSelecting = !this.candidateCursorSelecting;
+                        this.renderCandidateCursorTools();
+                        return;
+                    }
+                    this.sendCursorKey(key, this.candidateCursorSelecting);
+                });
+                b.addEventListener('mousedown', event => event.preventDefault());
+                bar.append(b);
+            }
+            bar.scrollLeft = 0;
+        }
+
         renderCandidates(state) {
             // Variant replay bursts intermediate events: freeze the bar like
             // the grid (the replay's target echo repaints it).
@@ -13110,8 +13260,9 @@ const TOOLBAR_DEFAULT = { left: ['ctrl', 'ime'], right: ['clipboard', 'favorites
                 // 用户反馈「手写联想没生效」的根因，mock 复现
                 // assoc-after-ink-pick）。
                 const ink = this.inkCandidates || [];
-                const source = ink.length ? ink : (this.assocWords || []).map(word => ({
-                    id: `assoc:${word}`, text: word, assoc: true }));
+                const source = (ink.length ? ink : (this.assocWords || []).map(word => ({
+                    id: `assoc:${word}`, text: word, assoc: true })))
+                    .filter(candidate => !this.isCandidateDisabled(candidate));
                 source.forEach((candidate, index) => {
                     const button = document.createElement('button');
                     button.className = candidate.assoc ? 'candidate assoc'
@@ -13155,6 +13306,8 @@ const TOOLBAR_DEFAULT = { left: ['ctrl', 'ime'], right: ['clipboard', 'favorites
                 this.setToolbarYield(this.assocWords.length > 0);
             }
             const bar = document.getElementById('candidates');
+            // 上一次空态留下的方向键样式不能带到真候选（同一条 bar）。
+            bar.classList.remove('cursor-bar');
             // Full repaints would clamp scrollLeft back to 0 mid-drag - the
             // exact bar-side version of the grid bug appendExpandedCandidates
             // exists for. Hold and restore across the rebuild.
@@ -13171,7 +13324,8 @@ const TOOLBAR_DEFAULT = { left: ['ctrl', 'ime'], right: ['clipboard', 'favorites
             // 候选条展示上屏词的后继联想；组合开始即让位（assocWords 已清）。
             if (!(this.expandCandidates || []).length &&
                 this.assocWords.length && !state.composing) {
-                this.assocWords.forEach(word => {
+                this.assocWords.filter(word => !this.disabledCandidates.has(word))
+                    .forEach(word => {
                     const button = document.createElement('button');
                     button.className = 'candidate assoc';
                     button.textContent = word;
@@ -13180,6 +13334,13 @@ const TOOLBAR_DEFAULT = { left: ['ctrl', 'ime'], right: ['clipboard', 'favorites
                     bar.append(button);
                 });
                 bar.scrollLeft = held;
+                return;
+            }
+            // 候选池空态（非组合、非语音、非展开层）：同一行放方向键工具。
+            // 有候选时走下面正常渲染，键盘高度恒定不变。
+            if (!ordered.length && !state.composing && this.voiceState === 'idle' &&
+                    !this.expanded && !this.clipSuggestion) {
+                this.renderCandidateCursorTools();
                 return;
             }
             // The bar renders the WHOLE accumulated pool (same pool
@@ -13247,6 +13408,9 @@ const TOOLBAR_DEFAULT = { left: ['ctrl', 'ime'], right: ['clipboard', 'favorites
                 this._addonPicked = [];
                 this._addonPick = null;
                 this._addonQueuedPick = null;
+                // 新组合开始=上一次选词的回声没来（被拒/超时），旧门闩作废；
+                // 否则迟到的后续 commit 会被误当成那次选词而清掉新组合。
+                this.pickOncePending = false;
             }
             // #103 光标双域：-1=引擎不支持（不渲染/不参与池身份）。
             this.inputCaret = Number.isInteger(state.inputCaret) ? state.inputCaret : -1;
@@ -13408,8 +13572,7 @@ const TOOLBAR_DEFAULT = { left: ['ctrl', 'ime'], right: ['clipboard', 'favorites
             // to the expand arrow - hide it until the composition ends.
             // 手写让位态（#39-6 复发修复）同样藏收起键：applyInkBarChrome
             // 先行设置，此处按 inkBarActive 复核，防本行把让位翻回去。
-            document.getElementById('hide').hidden = this.composing ||
-                (this.mode === 'handwriting' && !!this.inkBarActive);
+            this.applyHideKeyVisibility();
             // Collapse overlays only on the idle→composing transition, so a
             // stream of unrelated native events cannot close an open menu.
             // Typing INTO a panel input (phrase add/edit) must
@@ -14289,16 +14452,15 @@ const TOOLBAR_DEFAULT = { left: ['ctrl', 'ime'], right: ['clipboard', 'favorites
             this.syncOverlay();
         }
 
-        /* ===== 长按候选删除自造词 ===== */
+        /* ===== 长按候选禁用自造词 ===== */
 
         /** Long-press a candidate (bar or expanded grid). The candidates keep
          * native clicks (bindTouch would kill the bar's pan), so this is the
          * passive bindItemLongPress plus the click-suppress flag callback.
-         * Only Chinese modes have a librime user lexicon to delete from. */
+         * Only Chinese modes have a user lexicon to disable words from. */
         bindCandidateLongPress(button, candidate, onLongPress) {
             if (!this.isChineseMode()) return;
-            // overlay 条目（fav:/dyn:/alt:）不在引擎词库里——删自造词的
-            // seek 拿这些 id 只会假动作（菜单/确认框都误导），不挂长按。
+            // overlay 条目（fav:/dyn:/alt:）不在引擎词库里，不挂长按。
             if (/^(fav|dyn|alt):/.test(String(candidate.id))) return;
             this.bindItemLongPress(button, () => {
                 onLongPress();
@@ -14306,21 +14468,11 @@ const TOOLBAR_DEFAULT = { left: ['ctrl', 'ime'], right: ['clipboard', 'favorites
             });
         }
 
-        /** EVERY candidate is deletable now - the engine seeks to
-         * the candidate's page and walks the librime highlight (selector's
-         * Down = next candidate) onto it before Shift+Delete. Natives with
-         * neither bridge method get no menu at all; head-only natives can
-         * only delete the head, so off-head falls back to the upgrade hint. */
+        /** 禁用任意候选：词面写进禁词表即可，固定词库词同样可禁。
+         * 旧壳没有 disableCandidate 桥时干脆不弹菜单（feature-detect）。 */
         openCandidateMenu(candidate, anchor) {
             if (this.composing === false) return;
-            const hasAny = typeof Native.deleteCandidate === 'function';
-            const hasHeadOnly = typeof Native.deleteHighlightedCandidate === 'function';
-            if (!hasAny && !hasHeadOnly) return;
-            const head = (this.expandCandidates || [])[0];
-            // With only the head-only method the non-head menu still opens -
-            // it carries the disabled upgrade hint instead of a silent no-op.
-            const deletable = hasAny ||
-                (hasHeadOnly && !!head && head.id === candidate.id);
+            if (typeof Native.disableCandidate !== 'function') return;
             const menu = document.getElementById('itemMenu');
             this.closeItemMenu();
             this.itemMenuOpen = 'candidate';
@@ -14334,15 +14486,7 @@ const TOOLBAR_DEFAULT = { left: ['ctrl', 'ime'], right: ['clipboard', 'favorites
                 });
                 menu.append(button);
             };
-            if (deletable) {
-                build(t("删除自造词"), 'danger', () => this.confirmDeleteCandidate(candidate));
-            } else {
-                // Head-only native: just the head is deletable there.
-                const hint = document.createElement('button');
-                hint.disabled = true;
-                hint.textContent = t("该候选需升级 APK 后删除");
-                menu.append(hint);
-            }
+            build(t("禁用自造词"), 'danger', () => this.confirmDisableCandidate(candidate));
             menu.classList.add('open');
             // The bar sits at the TOP of the keyboard: the menu must open
             // DOWNWARD (favorites rows open upward).
@@ -14355,17 +14499,34 @@ const TOOLBAR_DEFAULT = { left: ['ctrl', 'ime'], right: ['clipboard', 'favorites
             this.syncOverlay();
         }
 
-        confirmDeleteCandidate(candidate) {
-            this.deleteTarget = candidate;
+        confirmDisableCandidate(candidate) {
+            this.disableTarget = candidate;
             document.getElementById('confirmText').textContent =
-                t("从自选词词库删除「{0}」？（固定词库的词删不掉）", candidate.text);
+                t("禁用候选词「{0}」？（禁用后不再出现在候选列表）", candidate.text);
             document.getElementById('confirmCard').hidden = false;
+        }
+
+        /** 禁用：本地即时生效 + 原生落盘。不调用引擎删除通道——
+         * 固定词库的词也禁得住，禁词表随备份恢复。 */
+        disableHighlightedCandidate() {
+            const candidate = this.disableTarget;
+            this.closeConfirmCard();
+            if (!candidate) return;
+            const word = String(candidate.text || '');
+            if (!word) return;
+            this.disabledCandidates.add(word);
+            this.applyDisabledCandidates();
+            if (typeof Native.disableCandidate === 'function') {
+                this.call(() => Native.disableCandidate(word, this.token));
+            }
+            if (this.deleteToast) this.showToast(t("已禁用候选词「{0}」", word));
         }
 
         closeConfirmCard() {
             this.deleteFavorite = null;
             document.getElementById('favoriteScrim').hidden = true;
             this.deleteTarget = null;
+            this.disableTarget = null;
             document.getElementById('confirmCard').hidden = true;
         }
 
@@ -14715,6 +14876,33 @@ const TOOLBAR_DEFAULT = { left: ['ctrl', 'ime'], right: ['clipboard', 'favorites
             // 旧 APK 不带 toastMs 时不覆盖默认值（同 keyBubble/preeditScrub 守卫）。
             const toastMs = Number(payload.toastMs);
             if (toastMs >= 300 && toastMs <= 10000) this.toastMs = toastMs;
+            // 旧 APK 不带该字段时保持默认关。
+            if (typeof payload.deleteToast === 'boolean') this.deleteToast = payload.deleteToast;
+            // 旧 APK 不带该字段时保持默认开（选词一次）。
+            if (typeof payload.pickOnce === 'boolean') {
+                this.pickOnce = payload.pickOnce;
+                if (!this.pickOnce) {
+                    this.pickOncePending = false;
+                    this.pickOnceDiscarding = false;
+                    this.pickOnceSuppressAssoc = false;
+                }
+            }
+            // 收起键位置：旧 APK 无字段保持默认 left。
+            if (payload.hideSide === 'left' || payload.hideSide === 'right') {
+                this.hideSide = payload.hideSide;
+                this.applyHideSide();
+            }
+            // 隐藏键盘收回按钮：旧 APK 无字段保持默认开（隐藏）。
+            if (typeof payload.hideKeyHidden === 'boolean') {
+                this.hideKeyHidden = payload.hideKeyHidden;
+                this.applyHideKeyVisibility();
+            }
+            // 禁用词表（pref 持久化）：旧 APK 不带字段时维持空表。
+            if (Array.isArray(payload.disabledCandidates)) {
+                this.disabledCandidates = new Set(
+                    payload.disabledCandidates.filter(word => typeof word === 'string' && word));
+                this.applyDisabledCandidates();
+            }
             this.applyOneHand();
             this.applyBackground();
             this.applyKeyOpacity();
@@ -15342,6 +15530,14 @@ const TOOLBAR_DEFAULT = { left: ['ctrl', 'ime'], right: ['clipboard', 'favorites
         /** 中文联想（docs/design/association.md）：原生在 commit 后/点击后
          * 推送后继词；编辑器切换等场景推空列表清屏。 */
         onAssoc(payload) {
+            // 选词一次：commit 后原生还会推一轮联想，候选条会立刻冒出别的
+            // 词——用户要的就是「选完只留一个词」，这里整轮丢弃，等下一次
+            // 组合开始再恢复联想。
+            if (this.pickOnceSuppressAssoc) {
+                this.assocWords = [];
+                if (!this.variantReplaying) this.renderCandidates(this.lastEngineState || {});
+                return;
+            }
             this.assocWords = Array.isArray(payload && payload.words)
                 ? payload.words.filter(word => typeof word === 'string' && word) : [];
             if (this.variantReplaying) return;
@@ -15361,9 +15557,43 @@ const TOOLBAR_DEFAULT = { left: ['ctrl', 'ime'], right: ['clipboard', 'favorites
 
         onEngineState(payload) {
             this.lastRevision = payload.revision || 0;
+            // 选词一次（默认开）：选词回声携带 commit 时消费门闩——
+            // 丢弃剩余未选输入（发 Reset 清组合），候选池/联想当场清空，
+            // 候选条不再出现后继候选。commit 只在选词成功的回声上非空，
+            // 普通按键回声不会误触发；门闩保证只认本次选词。
+            const pickEcho = this.pickOnce && this.pickOncePending && !!payload.commit;
+            if (pickEcho) {
+                this.pickOncePending = false;
+                this.pickOnceDiscarding = true;
+                this.pickOnceSuppressAssoc = true;
+                this.assocWords = [];
+                this.expandCandidates = [];
+                this.expandKey = null;
+                this.pendingDelete = null;
+                if (this.deleteTarget) this.closeConfirmCard();
+                if (this.expanded) this.setExpanded(false);
+                if (payload.composing) this.call(() => Native.clearComposing(this.token));
+            }
+            // 丢弃在途：Reset 回声（composing 空）到达前，任何残余组合回声
+            // 都按「组合已结束」渲染，杜绝后继候选闪现/复活。空组合回声
+            // 到达即解除封锁，恢复正常输入。
+            if (this.pickOnceDiscarding) {
+                if (payload.composing) {
+                    payload = Object.assign({}, payload, {
+                        composing: '', rawInput: '', displayComposing: '',
+                        inputKeys: '', candidates: [], commit: '',
+                    });
+                } else {
+                    this.pickOnceDiscarding = false;
+                }
+            }
             this.lastEngineState = payload;
-            // 组合开始，联想让位给引擎候选（设计 §3 清空时机）。
-            if (payload.composing && this.assocWords.length) this.assocWords = [];
+            // 组合开始，联想让位给引擎候选（设计 §3 清空时机）；同时解除
+            // 上一次选词一次的联想封锁，新一轮提交照常联想。
+            if (payload.composing) {
+                this.pickOnceSuppressAssoc = false;
+                if (this.assocWords.length) this.assocWords = [];
+            }
             // 模式变化同样清空：英文模式下残留的中文联想词仍可点击上屏
             // （codex round-1 P2-2）。
             if (payload.mode && this.mode && payload.mode !== this.mode && this.assocWords.length) {
@@ -15468,9 +15698,13 @@ const TOOLBAR_DEFAULT = { left: ['ctrl', 'ime'], right: ['clipboard', 'favorites
                     // right under a "deleted" toast.
                     if (this.expanded) this.renderExpanded();
                     const stillThere = (this.expandCandidates || []).some(c => c.text === gone.text);
-                    this.showToast(stillThere
-                        ? t("「{0}」来自固定词库，无法删除", gone.text)
-                        : t("已从自选词词库删除「{0}」", gone.text));
+                    // 「已删除」是可选提示（默认关，嫌提示条停留久可关）；
+                    // 固定词库删不掉属于异常反馈，不受开关影响。
+                    if (stillThere) {
+                        this.showToast(t("「{0}」来自固定词库，无法删除", gone.text));
+                    } else if (this.deleteToast) {
+                        this.showToast(t("已从自选词词库删除「{0}」", gone.text));
+                    }
                 } else {
                     this.accumulateCandidates(payload);
                 }
@@ -15714,6 +15948,7 @@ const TOOLBAR_DEFAULT = { left: ['ctrl', 'ime'], right: ['clipboard', 'favorites
         chooseCandidate: (revision, id) => console.log('choose', revision, id),
         deleteHighlightedCandidate: () => console.log('deleteHighlightedCandidate'),
         deleteCandidate: (revision, id) => console.log('deleteCandidate', revision, id),
+        disableCandidate: word => console.log('disableCandidate', word),
         pageNext: () => {},
         pagePrevious: () => {},
         selectMode: mode => console.log('mode', mode),
@@ -15958,6 +16193,11 @@ const TOOLBAR_DEFAULT = { left: ['ctrl', 'ime'], right: ['clipboard', 'favorites
             toolbarRight: keyboard.toolbarRight.slice(),
             // #46 联想让位态退格清联想开关（设置页写入，hello 回读）。
             backspaceAssocOn: keyboard.backspaceAssocOn,
+            // 候选条空态方向键工具与收起键落点（自动化断言用）。
+            hideSide: keyboard.hideSide,
+            hideKeyHidden: keyboard.hideKeyHidden,
+            candidateCursorSelecting: keyboard.candidateCursorSelecting,
+            cursorTools: document.querySelectorAll('#candidates [data-cursor-key]').length,
             // #45 万象 / 键功能引导开关。
             wxSlashOn: keyboard.wxSlashOn,
             // 外挂音节点选取证：引擎回显的原始串 + 可撤销的物理段。

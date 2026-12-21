@@ -773,8 +773,11 @@ var __name = (target, value) => __defProp(target, "name", { value, configurable:
     "\u6DFB\u52A0\u5E38\u7528\u8BED": "Add phrase",
     "\u7F6E\u9876": "Pin to top",
     "\u7F16\u8F91": "Edit",
-    "\u5220\u9664\u81EA\u9020\u8BCD": "Delete learned word",
-    "\u8BE5\u5019\u9009\u9700\u5347\u7EA7 APK \u540E\u5220\u9664": "Update the app to delete this word.",
+    "\u7981\u7528\u81EA\u9020\u8BCD": "Disable learned word",
+    "\u8BE5\u5019\u9009\u9700\u5347\u7EA7 APK \u540E\u7981\u7528": "Update the app to disable this word.",
+    "\u7981\u7528\u5019\u9009\u8BCD\u300C{0}\u300D\uFF1F\uFF08\u7981\u7528\u540E\u4E0D\u518D\u51FA\u73B0\u5728\u5019\u9009\u5217\u8868\uFF09": "Disable \u201C{0}\u201D? It will no longer appear in candidates.",
+    "\u5DF2\u7981\u7528\u5019\u9009\u8BCD\u300C{0}\u300D": "Disabled \u201C{0}\u201D.",
+    // 收藏词删除仍走旧通道，保留其文案。
     "\u4ECE\u81EA\u9009\u8BCD\u8BCD\u5E93\u5220\u9664\u300C{0}\u300D\uFF1F\uFF08\u56FA\u5B9A\u8BCD\u5E93\u7684\u8BCD\u5220\u4E0D\u6389\uFF09": "Delete \u201C{0}\u201D from learned words? Built-in words cannot be deleted.",
     "\u300C{0}\u300D\u6765\u81EA\u56FA\u5B9A\u8BCD\u5E93\uFF0C\u65E0\u6CD5\u5220\u9664": "\u201C{0}\u201D is a built-in word and cannot be deleted.",
     "\u5DF2\u4ECE\u81EA\u9009\u8BCD\u8BCD\u5E93\u5220\u9664\u300C{0}\u300D": "Deleted \u201C{0}\u201D from learned words.",
@@ -870,7 +873,7 @@ var __name = (target, value) => __defProp(target, "name", { value, configurable:
     });
   }
   __name(translateStaticUi, "translateStaticUi");
-  const KEYBOARD_VERSION = "3.76.24";
+  const KEYBOARD_VERSION = "3.76.34";
   const isShortCode = /* @__PURE__ */ __name((text) => /^[0-9]{1,6}$/.test(text), "isShortCode");
   const PAIR_OPEN_SYMBOLS = /* @__PURE__ */ new Set(["(", "\uFF08", "[", "\u3010", "{", "\u300A", "\u300C", "\u300E"]);
   const EXCLUSIVE_VIEWS = {
@@ -1847,7 +1850,7 @@ var __name = (target, value) => __defProp(target, "name", { value, configurable:
     k: "\u201C",
     l: "\u201D",
     z: "@",
-    x: ".",
+    x: "\u3002",
     c: "#",
     v: "\u3001",
     b: "\uFF1F",
@@ -2331,6 +2334,15 @@ var __name = (target, value) => __defProp(target, "name", { value, configurable:
       this.floatGeom = null;
       this.bubbleLinger = 400;
       this.toastMs = 1600;
+      this.deleteToast = false;
+      this.pickOnce = true;
+      this.pickOncePending = false;
+      this.pickOnceDiscarding = false;
+      this.pickOnceSuppressAssoc = false;
+      this.candidateCursorSelecting = false;
+      this.hideSide = "left";
+      this.hideKeyHidden = true;
+      this.disabledCandidates = /* @__PURE__ */ new Set();
       this.themeMode = "auto";
       this.toolbarLeft = TOOLBAR_DEFAULT.left.slice();
       this.toolbarRight = TOOLBAR_DEFAULT.right.slice();
@@ -2562,7 +2574,9 @@ var __name = (target, value) => __defProp(target, "name", { value, configurable:
       document.querySelector('[data-action="letters"]').addEventListener("click", () => this.showLetters());
       document.querySelector('[data-action="numpad"]').addEventListener("click", () => this.showNumpad());
       this.renderSymbolCats();
-      document.getElementById("setupButton").addEventListener("click", () => this.toggleSettingsPanel());
+      const setupButton = document.getElementById("setupButton");
+      setupButton.dataset.inMenu = "1";
+      setupButton.addEventListener("click", () => this.toggleSettingsPanel());
       {
         const hwTag = document.getElementById("hwModeTag");
         if (hwTag) {
@@ -2757,7 +2771,10 @@ var __name = (target, value) => __defProp(target, "name", { value, configurable:
       document.getElementById("favoriteScrim").addEventListener("click", () => this.closeConfirmCard());
       document.getElementById("confirmOk").addEventListener("click", () => {
         const favorite = this.deleteFavorite;
-        if (!favorite) return this.deleteHighlightedCandidate();
+        if (!favorite) {
+          if (this.disableTarget) return this.disableHighlightedCandidate();
+          return this.deleteHighlightedCandidate();
+        }
         this.closeConfirmCard();
         this.call(() => Native.removeFavorite(favorite.id, this.token));
       });
@@ -5955,12 +5972,18 @@ var __name = (target, value) => __defProp(target, "name", { value, configurable:
       const upper = key.toUpperCase();
       const group = button.dataset.group || "";
       const customItems = ((_b = (_a = button._directOptions) == null ? void 0 : _a.hold) == null ? void 0 : _b.type) === "choices" ? button._directOptions.hold.items : null;
+      const alts = customItems ? [] : this.altCandidates(key);
+      const symbolCenter = !customItems && !group && new RegExp("^\\p{L}$", "u").test(key) && alts.length === 1 && !new RegExp("^\\p{L}$", "u").test(alts[0]);
+      const pinyinDigitRow = this.mode === "pinyin" && /^[qwertyuiop]$/.test(key) && /^[0-9]$/.test(alts[0] || "");
       const chars = customItems ? customItems.map((item) => item.text) : [
-        ...this.altCandidates(key).flatMap((char) => new RegExp("^\\p{L}$", "u").test(char) && char === char.toLowerCase() ? [char, char.toUpperCase()] : [char]),
+        ...alts.flatMap((char) => new RegExp("^\\p{L}$", "u").test(char) && char === char.toLowerCase() ? [char, char.toUpperCase()] : [char]),
         ...group ? [...group].flatMap((ch) => [ch.toUpperCase(), ch]) : [],
         upper,
         key
       ].filter((v, i, all) => all.indexOf(v) === i);
+      if (symbolCenter && chars.length === 3) {
+        chars.splice(0, 3, upper, alts[0], key);
+      }
       const popup = document.getElementById("keyPopup");
       const inner = document.getElementById("keyPopupInner");
       inner.replaceChildren();
@@ -5982,12 +6005,13 @@ var __name = (target, value) => __defProp(target, "name", { value, configurable:
         cell.cx = r.left + r.width / 2;
         cell.cy = r.top + r.height / 2;
       });
-      let anchor = upper;
+      let anchor = symbolCenter && chars.length === 3 ? chars[1] : upper;
+      if (pinyinDigitRow) anchor = alts[0];
       if (key === "." && !this.chineseSymMode()) {
         anchor = this.altCandidates(key)[0] || upper;
       }
       const rowKeys = [...button.parentElement.children].filter((el) => el.classList && el.classList.contains("kb-key"));
-      const edge = new RegExp("^\\p{L}$", "u").test(key) ? rowKeys[0] === button ? cells[0] : rowKeys[rowKeys.length - 1] === button ? cells[cells.length - 1] : null : null;
+      const edge = !pinyinDigitRow && new RegExp("^\\p{L}$", "u").test(key) ? rowKeys[0] === button ? cells[0] : rowKeys[rowKeys.length - 1] === button ? cells[cells.length - 1] : null : null;
       const selected = edge || cells.find((cell) => cell.char === anchor) || cells[0];
       selected.item.classList.add("sel");
       this.popup = {
@@ -8380,6 +8404,18 @@ var __name = (target, value) => __defProp(target, "name", { value, configurable:
       this.floatDragSession = null;
       this.floatResizeSession = null;
     }
+    /** 收起键落点：flex order 换位置，不改 DOM 顺序（设置页/面板头
+     *  的锚点仍按原节点查找）；默认 left，hello/快捷设置都会重跑。 */
+    applyHideSide() {
+      document.body.dataset.hideSide = this.hideSide === "right" ? "right" : "left";
+    }
+    /** 隐藏键盘收回按钮：开关开启时整颗隐藏，组合/手写让位态仍沿用原规则。
+     *  只切 hidden 属性，不碰 DOM 锚点、不改候选条高度。 */
+    applyHideKeyVisibility() {
+      const el = document.getElementById("hide");
+      if (!el) return;
+      el.hidden = this.hideKeyHidden || this.composing || this.mode === "handwriting" && !!this.inkBarActive;
+    }
     applyOneHand() {
       const level = Number(this.oneHand) || 0;
       if (level === 1 || level === 2) {
@@ -8801,9 +8837,10 @@ var __name = (target, value) => __defProp(target, "name", { value, configurable:
       if (!bar || !setup || !hide || !bar.clientWidth) return 8;
       const gapRaw = typeof getComputedStyle === "function" ? getComputedStyle(bar).gap : "";
       const GAP = parseFloat(gapRaw) || 0;
-      const BTN = setup.offsetWidth || 32;
+      const setupW = setup.dataset.inMenu === "1" ? 0 : setup.offsetWidth;
+      const BTN = setupW || hide.offsetWidth || 32;
       const back = document.getElementById("voiceReturn");
-      const avail = bar.clientWidth - setup.offsetWidth - hide.offsetWidth - (back && back.offsetWidth ? back.offsetWidth + GAP : 0) - GAP * 2;
+      const avail = bar.clientWidth - setupW - hide.offsetWidth - (back && back.offsetWidth ? back.offsetWidth + GAP : 0) - GAP * 2;
       return Math.max(1, Math.floor(avail / (BTN + GAP)));
     }
     /** 悬浮窄卡工具尺寸连续缩放（#55 用户二报溢出，codex 方案修正版：
@@ -8824,7 +8861,7 @@ var __name = (target, value) => __defProp(target, "name", { value, configurable:
       const bar = document.getElementById("candidateBar");
       if (!bar || !bar.clientWidth) return;
       const domIds = Object.values(TOOL_CATALOG);
-      const fixedCount = [...bar.querySelectorAll(".tool")].filter((el) => el.parentNode === bar && !el.hidden && el.id && domIds.indexOf(el.id) < 0).length;
+      const fixedCount = [...bar.querySelectorAll(".tool")].filter((el) => el.parentNode === bar && !el.hidden && el.id && el.dataset.inMenu !== "1" && domIds.indexOf(el.id) < 0).length;
       const nCfg = this.toolbarLeft.length + this.toolbarRight.length;
       const N = fixedCount + nCfg;
       if (N < 1) return;
@@ -9318,6 +9355,19 @@ var __name = (target, value) => __defProp(target, "name", { value, configurable:
         }
         menu.append(button);
       });
+      const settingsRow = document.createElement("button");
+      settingsRow.className = "settings-entry";
+      const fPrep = document.createElement("span");
+      fPrep.className = "prep";
+      fPrep.textContent = "F";
+      const fTitle = document.createElement("span");
+      fTitle.textContent = t("\u952E\u76D8\u8BBE\u7F6E");
+      settingsRow.append(fPrep, fTitle);
+      settingsRow.addEventListener("click", () => {
+        this.closeModeMenu();
+        this.toggleSettingsPanel();
+      });
+      menu.append(settingsRow);
       menu.scrollTop = 0;
       menu.classList.add("open");
       menu.style.maxHeight = "none";
@@ -9952,6 +10002,25 @@ var __name = (target, value) => __defProp(target, "name", { value, configurable:
       this.showKeyLayer(this.editReturnLayer || "letters");
       this.maybeResumeCtrlView();
     }
+    /** 宿主光标四向：编辑面板、候选条空态方向键共用同一通道。
+     *  扩选态走 SHIFT+方向组合，普通态优先 editorCursor（与侧边条
+     *  同通道，终端 TYPE_NULL 亦兼容），旧壳回落无 meta 组合键。 */
+    sendCursorKey(way, selecting = false) {
+      const key = {
+        up: "ArrowUp",
+        down: "ArrowDown",
+        left: "ArrowLeft",
+        right: "ArrowRight"
+      }[way];
+      if (!key) return;
+      if (selecting) {
+        this.sendCombo(["Shift", key]);
+      } else if (typeof Native.editorCursor === "function") {
+        this.call(() => Native.editorCursor(way, this.token));
+      } else {
+        this.sendCombo([key]);
+      }
+    }
     renderEditPanel() {
       const layer = document.getElementById("editLayer");
       if (!layer) return;
@@ -9988,25 +10057,7 @@ var __name = (target, value) => __defProp(target, "name", { value, configurable:
       cell("copy", t("\u590D\u5236"), { word: true, aria: "\u590D\u5236" });
       cell("cut", t("\u526A\u5207"), { word: true, aria: "\u526A\u5207" });
       cell("paste", t("\u7C98\u8D34"), { word: true, aria: "\u7C98\u8D34" });
-      const cursor = /* @__PURE__ */ __name((way) => {
-        if (this.editSelecting) {
-          this.sendCombo(["Shift", {
-            up: "ArrowUp",
-            down: "ArrowDown",
-            left: "ArrowLeft",
-            right: "ArrowRight"
-          }[way]]);
-        } else if (typeof Native.editorCursor === "function") {
-          this.call(() => Native.editorCursor(way, this.token));
-        } else {
-          this.sendCombo([{
-            up: "ArrowUp",
-            down: "ArrowDown",
-            left: "ArrowLeft",
-            right: "ArrowRight"
-          }[way]]);
-        }
-      }, "cursor");
+      const cursor = /* @__PURE__ */ __name((way) => this.sendCursorKey(way, this.editSelecting), "cursor");
       const bind = /* @__PURE__ */ __name((edit, handler) => {
         const el = grid.querySelector(`[data-edit="${edit}"]`);
         el.addEventListener("click", handler);
@@ -10738,10 +10789,24 @@ var __name = (target, value) => __defProp(target, "name", { value, configurable:
         document.getElementById("expandPreedit").textContent = "";
       }
     }
+    /** 禁词按词面判定：固定词库词与自造词一视同仁。 */
+    isCandidateDisabled(candidate) {
+      return !!candidate && this.disabledCandidates.has(String(candidate.text || ""));
+    }
+    /** 禁词表变化（hello 回推）后立刻从池里剔除，条与展开层同步重绘。 */
+    applyDisabledCandidates() {
+      const before = (this.expandCandidates || []).length;
+      this.expandCandidates = (this.expandCandidates || []).filter((candidate) => !this.isCandidateDisabled(candidate));
+      if (this.expandCandidates.length === before) return;
+      this.expandRenderedIds = [];
+      if (this.expanded) this.renderExpanded();
+      this.renderCandidates(this.lastEngineState || {});
+    }
     /** Merge one engine state's candidates into the strip (dedupe by id). */
     accumulateCandidates(state) {
       const known = new Set(this.expandCandidates.map((candidate) => candidate.id));
       (state.candidates || []).forEach((candidate) => {
+        if (this.isCandidateDisabled(candidate)) return;
         if (!known.has(candidate.id)) this.expandCandidates.push(candidate);
       });
       this.expandHasNext = !!state.hasNextPage;
@@ -10895,6 +10960,7 @@ var __name = (target, value) => __defProp(target, "name", { value, configurable:
         counts[candidate.text] = (counts[candidate.text] || 0) + 1;
         writeSymbolUseCounts(counts);
       }) : null;
+      if (this.pickOnce) this.pickOncePending = true;
       this.call((revision) => {
         if (bumpSymbol) bumpSymbol();
         return hwSeq && typeof Native.hwChoose === "function" ? Native.hwChoose(hwSeq, hwGen, revision, candidate.id, this.token) : Native.chooseCandidate(revision, candidate.id, this.token);
@@ -11601,6 +11667,44 @@ var __name = (target, value) => __defProp(target, "name", { value, configurable:
       hintBar.hidden = false;
       bar.classList.add("clipboard-hint");
     }
+    /** 候选池空态的方向键工具：复用编辑面板的宿主光标通道，占用
+     *  #candidates 同一行（40px），不额外增加键盘高度。DOM 顺序固定为
+     *  Shift / 左 / 上 / 下 / 右；视觉上 Shift 固定最左，四个方向键由
+     *  CSS margin-left:auto 顶到右侧。Shift 是选择 toggle，与工具栏的
+     *  「选择」同语义，点亮后方向键带 SHIFT 扩选。 */
+    renderCandidateCursorTools() {
+      const bar = document.getElementById("candidates");
+      if (!bar) return;
+      bar.classList.add("cursor-bar");
+      bar.replaceChildren();
+      const defs = [
+        ["shift", "\u21E7", "\u9009\u62E9"],
+        ["left", "\u2190", "\u5149\u6807\u5DE6\u79FB"],
+        ["up", "\u2191", "\u5149\u6807\u4E0A\u79FB"],
+        ["down", "\u2193", "\u5149\u6807\u4E0B\u79FB"],
+        ["right", "\u2192", "\u5149\u6807\u53F3\u79FB"]
+      ];
+      for (const [key, label, aria] of defs) {
+        const b = document.createElement("button");
+        b.className = "cursor-tool" + (key === "shift" && this.candidateCursorSelecting ? " armed" : "");
+        b.dataset.cursorKey = key;
+        b.textContent = label;
+        b.setAttribute("aria-label", t(aria));
+        b.setAttribute("data-i18n-aria-label", aria);
+        if (key === "shift") b.setAttribute("aria-pressed", String(!!this.candidateCursorSelecting));
+        b.addEventListener("click", () => {
+          if (key === "shift") {
+            this.candidateCursorSelecting = !this.candidateCursorSelecting;
+            this.renderCandidateCursorTools();
+            return;
+          }
+          this.sendCursorKey(key, this.candidateCursorSelecting);
+        });
+        b.addEventListener("mousedown", (event) => event.preventDefault());
+        bar.append(b);
+      }
+      bar.scrollLeft = 0;
+    }
     renderCandidates(state) {
       if (this.variantReplaying) return;
       this.renderClipboardSuggestion(state);
@@ -11609,11 +11713,11 @@ var __name = (target, value) => __defProp(target, "name", { value, configurable:
         const inkHeld = inkBar.scrollLeft || 0;
         inkBar.replaceChildren();
         const ink = this.inkCandidates || [];
-        const source = ink.length ? ink : (this.assocWords || []).map((word) => ({
+        const source = (ink.length ? ink : (this.assocWords || []).map((word) => ({
           id: `assoc:${word}`,
           text: word,
           assoc: true
-        }));
+        }))).filter((candidate) => !this.isCandidateDisabled(candidate));
         source.forEach((candidate, index) => {
           const button = document.createElement("button");
           button.className = candidate.assoc ? "candidate assoc" : index === 0 ? "candidate first" : "candidate";
@@ -11645,6 +11749,7 @@ var __name = (target, value) => __defProp(target, "name", { value, configurable:
         this.setToolbarYield(this.assocWords.length > 0);
       }
       const bar = document.getElementById("candidates");
+      bar.classList.remove("cursor-bar");
       const held = bar.scrollLeft || 0;
       const ordered = this.englishOrderedPool(this.expandCandidates || []);
       const labels = ordered.map((candidate) => this.mode === "french" && this.caseMode && state.composing ? this.caseifyText(candidate.text) : candidate.text);
@@ -11652,7 +11757,7 @@ var __name = (target, value) => __defProp(target, "name", { value, configurable:
       const appendOnly = existing.length <= ordered.length && existing.every((button, i) => button._poolCandidate === ordered[i] && button.textContent === labels[i]);
       if (!appendOnly) bar.replaceChildren();
       if (!(this.expandCandidates || []).length && this.assocWords.length && !state.composing) {
-        this.assocWords.forEach((word) => {
+        this.assocWords.filter((word) => !this.disabledCandidates.has(word)).forEach((word) => {
           const button = document.createElement("button");
           button.className = "candidate assoc";
           button.textContent = word;
@@ -11661,6 +11766,10 @@ var __name = (target, value) => __defProp(target, "name", { value, configurable:
           bar.append(button);
         });
         bar.scrollLeft = held;
+        return;
+      }
+      if (!ordered.length && !state.composing && this.voiceState === "idle" && !this.expanded && !this.clipSuggestion) {
+        this.renderCandidateCursorTools();
         return;
       }
       ordered.forEach((candidate, index) => {
@@ -11705,6 +11814,7 @@ var __name = (target, value) => __defProp(target, "name", { value, configurable:
         this._addonPicked = [];
         this._addonPick = null;
         this._addonQueuedPick = null;
+        this.pickOncePending = false;
       }
       this.inputCaret = Number.isInteger(state.inputCaret) ? state.inputCaret : -1;
       this.preeditCaret = Number.isInteger(state.preeditCaret) ? state.preeditCaret : -1;
@@ -11786,7 +11896,7 @@ var __name = (target, value) => __defProp(target, "name", { value, configurable:
         this.setToolbarYield(true);
       }
       if (this.mode === "handwriting") this.applyInkBarChrome();
-      document.getElementById("hide").hidden = this.composing || this.mode === "handwriting" && !!this.inkBarActive;
+      this.applyHideKeyVisibility();
       if (this.composing && !wasComposing && !this.settingsInputFocus) {
         if (this.panelOpen) this.closePanel();
         this.closeModeMenu();
@@ -12526,11 +12636,11 @@ var __name = (target, value) => __defProp(target, "name", { value, configurable:
       menu.replaceChildren();
       this.syncOverlay();
     }
-    /* ===== 长按候选删除自造词 ===== */
+    /* ===== 长按候选禁用自造词 ===== */
     /** Long-press a candidate (bar or expanded grid). The candidates keep
      * native clicks (bindTouch would kill the bar's pan), so this is the
      * passive bindItemLongPress plus the click-suppress flag callback.
-     * Only Chinese modes have a librime user lexicon to delete from. */
+     * Only Chinese modes have a user lexicon to disable words from. */
     bindCandidateLongPress(button, candidate, onLongPress) {
       if (!this.isChineseMode()) return;
       if (/^(fav|dyn|alt):/.test(String(candidate.id))) return;
@@ -12539,18 +12649,11 @@ var __name = (target, value) => __defProp(target, "name", { value, configurable:
         this.openCandidateMenu(candidate, button);
       });
     }
-    /** EVERY candidate is deletable now - the engine seeks to
-     * the candidate's page and walks the librime highlight (selector's
-     * Down = next candidate) onto it before Shift+Delete. Natives with
-     * neither bridge method get no menu at all; head-only natives can
-     * only delete the head, so off-head falls back to the upgrade hint. */
+    /** 禁用任意候选：词面写进禁词表即可，固定词库词同样可禁。
+     * 旧壳没有 disableCandidate 桥时干脆不弹菜单（feature-detect）。 */
     openCandidateMenu(candidate, anchor) {
       if (this.composing === false) return;
-      const hasAny = typeof Native.deleteCandidate === "function";
-      const hasHeadOnly = typeof Native.deleteHighlightedCandidate === "function";
-      if (!hasAny && !hasHeadOnly) return;
-      const head = (this.expandCandidates || [])[0];
-      const deletable = hasAny || hasHeadOnly && !!head && head.id === candidate.id;
+      if (typeof Native.disableCandidate !== "function") return;
       const menu = document.getElementById("itemMenu");
       this.closeItemMenu();
       this.itemMenuOpen = "candidate";
@@ -12564,14 +12667,7 @@ var __name = (target, value) => __defProp(target, "name", { value, configurable:
         });
         menu.append(button);
       }, "build");
-      if (deletable) {
-        build(t("\u5220\u9664\u81EA\u9020\u8BCD"), "danger", () => this.confirmDeleteCandidate(candidate));
-      } else {
-        const hint = document.createElement("button");
-        hint.disabled = true;
-        hint.textContent = t("\u8BE5\u5019\u9009\u9700\u5347\u7EA7 APK \u540E\u5220\u9664");
-        menu.append(hint);
-      }
+      build(t("\u7981\u7528\u81EA\u9020\u8BCD"), "danger", () => this.confirmDisableCandidate(candidate));
       menu.classList.add("open");
       menu.style.left = "0";
       menu.style.top = "0";
@@ -12581,15 +12677,31 @@ var __name = (target, value) => __defProp(target, "name", { value, configurable:
       menu.style.top = Math.min(innerHeight - menu.offsetHeight - 2, rect.bottom + 6) + "px";
       this.syncOverlay();
     }
-    confirmDeleteCandidate(candidate) {
-      this.deleteTarget = candidate;
-      document.getElementById("confirmText").textContent = t("\u4ECE\u81EA\u9009\u8BCD\u8BCD\u5E93\u5220\u9664\u300C{0}\u300D\uFF1F\uFF08\u56FA\u5B9A\u8BCD\u5E93\u7684\u8BCD\u5220\u4E0D\u6389\uFF09", candidate.text);
+    confirmDisableCandidate(candidate) {
+      this.disableTarget = candidate;
+      document.getElementById("confirmText").textContent = t("\u7981\u7528\u5019\u9009\u8BCD\u300C{0}\u300D\uFF1F\uFF08\u7981\u7528\u540E\u4E0D\u518D\u51FA\u73B0\u5728\u5019\u9009\u5217\u8868\uFF09", candidate.text);
       document.getElementById("confirmCard").hidden = false;
+    }
+    /** 禁用：本地即时生效 + 原生落盘。不调用引擎删除通道——
+     * 固定词库的词也禁得住，禁词表随备份恢复。 */
+    disableHighlightedCandidate() {
+      const candidate = this.disableTarget;
+      this.closeConfirmCard();
+      if (!candidate) return;
+      const word = String(candidate.text || "");
+      if (!word) return;
+      this.disabledCandidates.add(word);
+      this.applyDisabledCandidates();
+      if (typeof Native.disableCandidate === "function") {
+        this.call(() => Native.disableCandidate(word, this.token));
+      }
+      if (this.deleteToast) this.showToast(t("\u5DF2\u7981\u7528\u5019\u9009\u8BCD\u300C{0}\u300D", word));
     }
     closeConfirmCard() {
       this.deleteFavorite = null;
       document.getElementById("favoriteScrim").hidden = true;
       this.deleteTarget = null;
+      this.disableTarget = null;
       document.getElementById("confirmCard").hidden = true;
     }
     deleteHighlightedCandidate() {
@@ -12879,6 +12991,29 @@ var __name = (target, value) => __defProp(target, "name", { value, configurable:
       if (lingerMs >= 0) this.bubbleLinger = lingerMs;
       const toastMs = Number(payload.toastMs);
       if (toastMs >= 300 && toastMs <= 1e4) this.toastMs = toastMs;
+      if (typeof payload.deleteToast === "boolean") this.deleteToast = payload.deleteToast;
+      if (typeof payload.pickOnce === "boolean") {
+        this.pickOnce = payload.pickOnce;
+        if (!this.pickOnce) {
+          this.pickOncePending = false;
+          this.pickOnceDiscarding = false;
+          this.pickOnceSuppressAssoc = false;
+        }
+      }
+      if (payload.hideSide === "left" || payload.hideSide === "right") {
+        this.hideSide = payload.hideSide;
+        this.applyHideSide();
+      }
+      if (typeof payload.hideKeyHidden === "boolean") {
+        this.hideKeyHidden = payload.hideKeyHidden;
+        this.applyHideKeyVisibility();
+      }
+      if (Array.isArray(payload.disabledCandidates)) {
+        this.disabledCandidates = new Set(
+          payload.disabledCandidates.filter((word) => typeof word === "string" && word)
+        );
+        this.applyDisabledCandidates();
+      }
       this.applyOneHand();
       this.applyBackground();
       this.applyKeyOpacity();
@@ -13303,6 +13438,11 @@ var __name = (target, value) => __defProp(target, "name", { value, configurable:
     /** 中文联想（docs/design/association.md）：原生在 commit 后/点击后
      * 推送后继词；编辑器切换等场景推空列表清屏。 */
     onAssoc(payload) {
+      if (this.pickOnceSuppressAssoc) {
+        this.assocWords = [];
+        if (!this.variantReplaying) this.renderCandidates(this.lastEngineState || {});
+        return;
+      }
       this.assocWords = Array.isArray(payload && payload.words) ? payload.words.filter((word) => typeof word === "string" && word) : [];
       if (this.variantReplaying) return;
       this.renderCandidates(this.lastEngineState || {});
@@ -13317,8 +13457,38 @@ var __name = (target, value) => __defProp(target, "name", { value, configurable:
     }
     onEngineState(payload) {
       this.lastRevision = payload.revision || 0;
+      const pickEcho = this.pickOnce && this.pickOncePending && !!payload.commit;
+      if (pickEcho) {
+        this.pickOncePending = false;
+        this.pickOnceDiscarding = true;
+        this.pickOnceSuppressAssoc = true;
+        this.assocWords = [];
+        this.expandCandidates = [];
+        this.expandKey = null;
+        this.pendingDelete = null;
+        if (this.deleteTarget) this.closeConfirmCard();
+        if (this.expanded) this.setExpanded(false);
+        if (payload.composing) this.call(() => Native.clearComposing(this.token));
+      }
+      if (this.pickOnceDiscarding) {
+        if (payload.composing) {
+          payload = Object.assign({}, payload, {
+            composing: "",
+            rawInput: "",
+            displayComposing: "",
+            inputKeys: "",
+            candidates: [],
+            commit: ""
+          });
+        } else {
+          this.pickOnceDiscarding = false;
+        }
+      }
       this.lastEngineState = payload;
-      if (payload.composing && this.assocWords.length) this.assocWords = [];
+      if (payload.composing) {
+        this.pickOnceSuppressAssoc = false;
+        if (this.assocWords.length) this.assocWords = [];
+      }
       if (payload.mode && this.mode && payload.mode !== this.mode && this.assocWords.length) {
         this.assocWords = [];
       }
@@ -13374,7 +13544,11 @@ var __name = (target, value) => __defProp(target, "name", { value, configurable:
           this.accumulateCandidates(payload);
           if (this.expanded) this.renderExpanded();
           const stillThere = (this.expandCandidates || []).some((c) => c.text === gone.text);
-          this.showToast(stillThere ? t("\u300C{0}\u300D\u6765\u81EA\u56FA\u5B9A\u8BCD\u5E93\uFF0C\u65E0\u6CD5\u5220\u9664", gone.text) : t("\u5DF2\u4ECE\u81EA\u9009\u8BCD\u8BCD\u5E93\u5220\u9664\u300C{0}\u300D", gone.text));
+          if (stillThere) {
+            this.showToast(t("\u300C{0}\u300D\u6765\u81EA\u56FA\u5B9A\u8BCD\u5E93\uFF0C\u65E0\u6CD5\u5220\u9664", gone.text));
+          } else if (this.deleteToast) {
+            this.showToast(t("\u5DF2\u4ECE\u81EA\u9009\u8BCD\u8BCD\u5E93\u5220\u9664\u300C{0}\u300D", gone.text));
+          }
         } else {
           this.accumulateCandidates(payload);
         }
@@ -13558,6 +13732,7 @@ var __name = (target, value) => __defProp(target, "name", { value, configurable:
     chooseCandidate: /* @__PURE__ */ __name((revision, id) => console.log("choose", revision, id), "chooseCandidate"),
     deleteHighlightedCandidate: /* @__PURE__ */ __name(() => console.log("deleteHighlightedCandidate"), "deleteHighlightedCandidate"),
     deleteCandidate: /* @__PURE__ */ __name((revision, id) => console.log("deleteCandidate", revision, id), "deleteCandidate"),
+    disableCandidate: /* @__PURE__ */ __name((word) => console.log("disableCandidate", word), "disableCandidate"),
     pageNext: /* @__PURE__ */ __name(() => {
     }, "pageNext"),
     pagePrevious: /* @__PURE__ */ __name(() => {
@@ -13793,6 +13968,11 @@ var __name = (target, value) => __defProp(target, "name", { value, configurable:
       toolbarRight: keyboard.toolbarRight.slice(),
       // #46 联想让位态退格清联想开关（设置页写入，hello 回读）。
       backspaceAssocOn: keyboard.backspaceAssocOn,
+      // 候选条空态方向键工具与收起键落点（自动化断言用）。
+      hideSide: keyboard.hideSide,
+      hideKeyHidden: keyboard.hideKeyHidden,
+      candidateCursorSelecting: keyboard.candidateCursorSelecting,
+      cursorTools: document.querySelectorAll("#candidates [data-cursor-key]").length,
       // #45 万象 / 键功能引导开关。
       wxSlashOn: keyboard.wxSlashOn,
       // 外挂音节点选取证：引擎回显的原始串 + 可撤销的物理段。

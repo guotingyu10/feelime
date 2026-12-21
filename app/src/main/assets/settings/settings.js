@@ -826,6 +826,16 @@ const I18N = {
         "input.feel.bubbleLingerHint": "松手后气泡多停留一会儿再消失，看得清按了什么；0 为立即消失。",
         "input.feel.toastMs": "提示停留时长",
         "input.feel.toastMsHint": "键盘上的提示条（如「已撤销本次听写」）显示多久，300-10000 毫秒，默认 1600；多行长提示会适当延长，最多增加 50%。",
+        "input.feel.deleteToast": "禁用候选词后提示",
+        "input.feel.deleteToastHint": "禁用候选词后弹出「已禁用候选词」提示条；默认关闭，禁用本身照常执行。",
+        "input.feel.pickOnce": "选词一次",
+        "input.feel.pickOnceHint": "选一个词后立即上屏、丢弃剩余未选输入，候选词不再出现；一次只选一个词。默认开启，关闭则组词可连续选词。",
+        "input.feel.hideKeyHidden": "隐藏键盘收回按钮",
+        "input.feel.hideKeyHiddenHint": "开启后隐藏屏幕键盘上的收回按钮，用安卓系统返回键收回键盘；默认开启。",
+        "input.feel.hideSide": "收起键位置",
+        "input.feel.hideSideHint": "键盘收起按钮放在候选条左侧还是右侧；默认左侧。",
+        "input.feel.hideSideLeft": "左侧",
+        "input.feel.hideSideRight": "右侧",
         "search.placeholder": "搜索设置：高度、气泡、双拼、词库…",
         "search.noResults": "没有匹配的设置项",
         "action.saveCustom": "保存定制",
@@ -2040,6 +2050,16 @@ const I18N = {
         "input.feel.bubbleLingerHint": "How long the bubble stays after release; 0 hides it instantly.",
         "input.feel.toastMs": "Toast duration",
         "input.feel.toastMsHint": "How long on-keyboard notices stay up, 300-10000 ms; default 1600. Multiline notices may stay up to 50% longer.",
+        "input.feel.deleteToast": "Candidate-disable notice",
+        "input.feel.deleteToastHint": "Show a toast after disabling a candidate. Off by default; the word stays hidden either way.",
+        "input.feel.pickOnce": "Pick once",
+        "input.feel.pickOnceHint": "After picking a word, commit it immediately and discard the remaining unselected input; candidates no longer appear. One pick selects just one word. On by default; turn off for continuous multi-word selection.",
+        "input.feel.hideKeyHidden": "Hide keyboard-dismiss key",
+        "input.feel.hideKeyHiddenHint": "Turn on to hide the dismiss key and use the Android back key instead. On by default.",
+        "input.feel.hideSide": "Hide key position",
+        "input.feel.hideSideHint": "Place the keyboard-dismiss button on the left or right of the candidate bar; left by default.",
+        "input.feel.hideSideLeft": "Left",
+        "input.feel.hideSideRight": "Right",
         "search.placeholder": "Search settings: height, bubble, double-pinyin, lexicon…",
         "search.noResults": "No matching settings",
         "action.saveCustom": "Save custom layout",
@@ -3991,6 +4011,17 @@ function renderFeel(state) {
         toastMsInput.value = String(ms);
         rangeOut("toastMs", ms + " ms");
     }
+    // 删除自选词后的成功提示：默认关，state 未下发时保持 unchecked。
+    const deleteToast = $("deleteToast");
+    if (deleteToast) deleteToast.checked = state.deleteToast === true;
+    // 选词一次：默认开，state 未下发时也按开回显（与 native 默认对齐）。
+    const pickOnce = $("pickOnce");
+    if (pickOnce) pickOnce.checked = state.pickOnce !== false;
+    // 隐藏键盘收回按钮：默认开，state 未下发时也按开回显（与 native 默认对齐）。
+    const hideKeyHidden = $("hideKeyHidden");
+    if (hideKeyHidden) hideKeyHidden.checked = state.hideKeyHidden !== false;
+    const hideSide = $("hideSide");
+    if (hideSide) hideSide.value = state.hideSide === "right" ? "right" : "left";
     const pvBg = (imgKey, srcKey) => (state[srcKey] && state[srcKey] !== "none" && state[imgKey])
         ? `url("${state[imgKey].startsWith('https://feelime.local/keyboard/background/')
             ? state[imgKey] : 'data:image/jpeg;base64,' + state[imgKey]}")` : "none";
@@ -8372,6 +8403,10 @@ $("toastMs").addEventListener("input", event => {
     rangeOut("toastMs", `${parseInt(event.target.value, 10)} ms`);
 });
 $("toastMs").addEventListener("change", event => call("setToastMs", parseInt(event.target.value, 10)));
+$("deleteToast").addEventListener("change", event => call("setDeleteToast", event.target.checked));
+$("pickOnce").addEventListener("change", event => call("setPickOnce", event.target.checked));
+$("hideKeyHidden").addEventListener("change", event => call("setHideKeyHidden", event.target.checked));
+$("hideSide").addEventListener("change", event => call("setHideSide", event.target.value));
 // #70 键帽字号：交互口径同候选字号（拖动实时读数，松手落盘）。
 $("keycapFont").addEventListener("input", event => {
     $("keycapFontOut").textContent = `${parseInt(event.target.value, 10)}%`;

@@ -207,6 +207,9 @@ class RimeTextEngine(
                 // a stale id from another composition misses the map anyway.
                 val target = shownCandidates[command.candidateId]
                     ?: return staleRevision()
+                // 选词一次：先记下所选词面——parseState() 在 preedit 变化时
+                // 清空 shownTexts，选词后就读不到了。
+                val pickedText = shownTexts[command.candidateId]
                 // 上游 delete/select 对无效下标防御不完整：先只读回验该
                 // 候选仍在原绝对下标上（菜单一经变动即拒绝，防错选）。
                 if (!candidateStillAt(command.candidateId)) {
@@ -228,6 +231,18 @@ class RimeTextEngine(
                 // the remaining raw letters in one go.
                 var committed = commitHarvest()
                 var state = parseState()
+                // 选词一次（默认开）：部分选词时 librime 把所选词留在 preedit
+                // （"你hao"）且 commit 为空——只发一条 commit=所选词、组合为空
+                // 的回声。JS 的「组合中按空格确认」等场景不置 pickOnce 标志，
+                // 仍走 librime 的连续选词（保留剩余组合与后继候选）。
+                // ESCAPE 只清组合、不提交原始串（同 EnterRaw 的用法），随后
+                // 丢弃可能残留的 commit，确保上屏的只有所选词。
+                if (command.pickOnce && state.composing.isNotEmpty() && pickedText != null) {
+                    NativeSmoke.rimeProcessKey(session, ESCAPE, 0)
+                    commitHarvest()
+                    state = parseState()
+                    committed = pickedText
+                }
                 if (committed == null && state.composing.isEmpty()) {
                     // Engines without auto-commit on the final selection need
                     // the explicit confirm key.

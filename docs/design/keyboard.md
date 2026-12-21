@@ -163,6 +163,11 @@ update/），完整设置页在 `app/src/main/assets/settings/`。
 §6.1）。几何遵守
 §0 浮层锚定（右缘对齐触发键、贴上沿、不够高退到窗口顶 + 滚动）。
 
+2026-12-21 起，候选条常驻的 F 键（点击进入快捷设置面板）移入本菜单：
+菜单尾部固定一行 `F 键盘设置`（`.settings-entry` 从属样式），点它关闭本
+菜单并打开同一个设置面板；`#setupButton` 元素保留以兼容工具栏/自动化，
+但打 `data-in-menu="1"` 由 CSS 从候选条移除，悬浮工具容量也不再为它留位。
+
 ### 2.4 符号层
 
 - 底部横向分类条（两侧渐隐 mask + 相邻类目露头作滑动暗示）：
@@ -586,7 +591,7 @@ JS→Native（全部 token 门控 + 输入校验；面板 id `[0-9a-f]{1,16}`、
 | 组 | 方法 |
 | --- | --- |
 | 文本 | `key`、`commitText`、`inputSymbol`、`backspace`、`enter`、`space`、`moveCursor`、`clearComposing`、`setComposition`、`keyFeedback`（按键声/振动，§6.1） |
-| 候选 | `chooseCandidate`、`pageNext`、`pagePrevious`、`deleteCandidate`、`deleteHighlightedCandidate` |
+| 候选 | `chooseCandidate`、`pageNext`、`pagePrevious`、`disableCandidate`（禁词，§7.5）、`deleteCandidate`、`deleteHighlightedCandidate`（收藏词删除） |
 | 面板 | `getClipboard`、`removeClipboard`、`clearClipboard`、`getFavorites`、`favoritesAdd/Update/Remove/Move`、`panelInput`、`panelFlush`、`panelSelection`、`commitAssoc`（联想词点击，§3a） |
 | 编辑器（单手侧条，§2.8） | `editorCursor`（方向键）、`editorAction`（全选/剪切/复制/粘贴） |
 | 控制键 | `keyEvent`、`keyEventPhysical`（§11，keycode 白名单 + meta 位白名单 + 限流） |
@@ -872,20 +877,77 @@ tile 点按 no-op（typeof 守卫），绝不画假状态。二级内容（快�
   默认输入码由离线字表生成（汉字首字母），用户显式填写优先，多音字读音
   可手动修正。
 
-### 7.5 删除自造词
+### 7.5 禁用候选词（原「删除自造词」）
 
-- 通道：`RimeDeleteCandidate`（绝对下标，直连 `Context::DeleteCandidate`
-  → `Editor::DeleteCandidate`，写 userdb 删除标记）。#72 只读分页改造
-  （2026-10-27）前的实现是 seek 翻页 + 逐位移高亮 + Shift+Delete——那套
-  会翻动引擎高亮/耗尽翻译流，已整体废弃；高亮删除（池首）同样按绝对
-  下标 0 直删（只读通道下 selector 恒在第 0 位，不再 seek 回首页）。
-- 任意候选：按候选 id → 绝对下标直删，删前只读回验该 id 的文本仍在
-  原下标（上游对无效下标防御不完整；菜单已变动即 reject）。删除静默
-  且返回值不可信——JS 记 pending，echo 到达后重建池并按**文本比对**
-  判定成败（词还在 →「来自固定词库，无法删除」；词消失 →「已删除」）；
-  展开层打开时整层重绘（增量渲染会残留被删词的按钮）。
-- 已知边界：删过的词再次上屏会重新学习（librime 删除标记复活）；同文本
-  同时存在于固定词库时可能误报「无法删除」（低概率，接受）。
+- 用户定稿（2026-12-21）：长按候选的菜单项由「删除自造词」改为
+  **「禁用自造词」**，不再走引擎删除通道；禁用后该词在所有候选通道
+  （候选条、展开层、联想/手写）都**不再出现**。
+- 通道：`Native.disableCandidate(word)` 把词面写进禁词表 pref
+  `feelime_keyboard.disabled_candidates`（JSON 数组，上限 500 条）；
+  广播触发 hello `disabledCandidates` 回推。JS 侧按词面维护 `Set`，
+  在 `accumulateCandidates` 入口过滤并即时从池里剔除，条与展开层同步重绘。
+  固定词库词同样可禁（引擎仍产出，但前端一律过滤）；不调用
+  `deleteCandidate`/`deleteHighlightedCandidate`，那对通道只保留给收藏词删除。
+- 兼容边界：旧壳没有 `disableCandidate` 桥时长按不弹菜单（feature-detect），
+  不回退到「删除自造词」文案，避免误导。
+- 提示「已禁用候选词「xx」」由设置→输入→体验的「禁用候选词后提示」开关
+  控制，**默认关**；开关仍复用 pref `delete_toast` / hello `deleteToast`，
+  旧 APK 无该字段保持默认关。
+- 已知边界：禁词表按词面匹配，同字形不同编码的候选会一起被隐藏；禁用
+  只作用于候选展示，不修改引擎词库，历史上屏文本不受影响。
+
+### 7.6 选词一次（默认开）
+
+- 用户定稿（2026-12-21）：选词后**不再显示其他候选词**，一次选词只选
+  一个词。选一个候选立即上屏，结束组合并**丢弃剩余未选输入**（如打
+  `nihao` 只点「你」，剩下的 `hao` 不再组词、不再出候选）。
+- 设置→输入→体验「选词一次」开关，pref `feelime_keyboard.pick_once`
+  （**默认 true**），hello 字段 `pickOnce` 下发；旧 APK 无该字段保持默认开。
+  设置页与键盘内快捷设置同源（`setPickOnce` / `setQuickPref("pickOnce")`）。
+- 实现分两层，缺一不可（2026-12-21 真机修复）：
+  - 原生：`chooseCandidate` 把 `readPickOnce()` 经 `coordinator.choose()`
+    传进 `EngineCommand.Choose.pickOnce`。`RimeTextEngine` 在部分选词后
+    若该标志为真，先记下所选词面（`parseState()` 会清 `shownTexts`），
+    再发 `ESCAPE` 清掉 librime 留下的剩余组合并丢弃其 commit，最后只发
+    一条 `commit=所选词`、组合为空的回声。关态不干预 librime，连续选词
+    行为不变。
+  - 前端：`choosePoolCandidate` 走引擎选词通道时置 `pickOncePending`
+    门闩；`onEngineState` 只在携带 commit 的选词回声消费门闩，清候选池/
+    展开层/联想并把该回声按「组合已结束」渲染；若旧回声仍带组合则兜底
+    发 `Native.clearComposing`。原生 commit 后还会推一轮联想，选词一次
+    用 `pickOnceSuppressAssoc` 把这轮也压住，下一次组合开始才解除；
+    普通按键回声（无 commit）不触发；新组合开始时清除悬垂门闩，迟到
+    回声不会误伤下一次提交。
+- 为什么必须改原生：真实 librime 部分选词回声是
+  `composing="你hao"`、`commit=""`，所选词留在 preedit 里，前端按
+  `!!payload.commit` 判断的旧门闩永远不触发；早期 mock 手动注入
+  `commit:'你'` 掩盖了这个差异。现在原生先把回声修成「所选词已上屏、
+  组合为空」，前端门闩才可靠。
+- `dyn:`/`fav:`/`alt:` 与法/俄重音变形走 `clearComposing + commitText`
+  直上屏，本就不留组合，不置门闩。联想词（独立开关，默认关）仍由
+  `onAssoc` 正常展示；关闭本开关则恢复连续选词（部分选词保留剩余组合）。
+
+### 7.7 候选条空态光标工具与收起键落点
+
+- 候选池为空（非组合、非语音、非展开层、非手写/T9 暂态）时，`#candidates`
+  同一行显示五颗水平键，DOM 顺序固定 `Shift / ← / ↑ / ↓ / →`；视觉上
+  **Shift 固定在最左（原位置），四个方向键整体靠右**（CSS 给 `left` 键
+  `margin-left:auto` 吃掉剩余空间），有候选词时整组让位，行高仍为 40px，
+  **不增加键盘高度**。手写识别候选、T9 符号行、联想词、剪贴板提示等已有
+  互斥形态优先，不被方向键覆盖。
+- 方向键复用编辑面板的 `sendCursorKey()`：普通态走 `Native.editorCursor`
+  （与侧边条/终端同一通道，旧壳回落裸方向组合键）；Shift 是锁定 toggle，
+  点亮后走 `SHIFT+Arrow`，与工具栏「选择」语义一致。
+- 键盘收起键（`#hide`）通过 flex `order` 切换落点，**默认左侧**；设置→
+  输入→体验「收起键位置」可选左/右，pref `feelime_keyboard.hide_side`
+  经 hello `hideSide` 与 `setQuickPref("hideSide")` 下发。只改 DOM 顺序的
+  视觉呈现，面板头/设置子页仍按原节点锚点查找。
+- 同页「隐藏键盘收回按钮」开关控制 `#hide` 的 `hidden` 属性，**默认开启**
+  （隐藏收回按钮）；按字面语义，开启即隐藏，关闭才显示按钮。隐藏后用户靠
+  安卓系统返回键收回键盘。pref `feelime_keyboard.hide_key_hidden`
+  （默认 true），经 hello `hideKeyHidden` 与 `setQuickPref("hideKeyHidden")`
+  下发。组合中、手写让位态仍沿用原有隐藏规则，开关只叠加一个「强制隐藏」
+  条件，不改候选条高度与 DOM 锚点。
 
 ## 8. 键盘热更新与包安全
 
@@ -946,8 +1008,8 @@ tile 点按 no-op（typeof 守卫），绝不画假状态。二级内容（快�
 
 逐键 commit、空格/退格直发；shift 一次大写、长按锁定（武装态同时是
 组合修饰位，§11），双击升级锁定（300ms 窗口，§5.2，默认开可关）；上滑
-副符号、下滑大写；长按字母弹 alt 弹层（相对跟手选中，拖出卡片取消、
-拖回选择）。
+副符号、下滑大写；长按字母弹 alt 弹层（左大写 / 中符号 / 右小写，中格
+符号预选；相对跟手选中，拖出卡片取消、拖回选择）。
 
 ### 9.2 法语 / 俄语（Hunspell）
 
@@ -1134,8 +1196,10 @@ tile 点按 no-op（typeof 守卫），绝不画假状态。二级内容（快�
   候选，回声收掉组合后 `commitText` 直发全角标点（`，`/`。`）；raw 变化
   或 3s 无回声作废。覆盖 qwerty 标点槽三条路（tap/上滑/长按弹层）与
   全拼、双拼。空闲态仍发 ASCII 走 punctuator。
-- 数字与 CN_ALTS 表指定符号保持半角；CN_ALTS 是第二行/第三行的副字表
-  （全拼/双拼共用，表值即最终提交字形）。
+- 数字保持半角；CN_ALTS 是第二行/第三行的副字表（全拼/双拼共用，表值即
+  最终提交字形）。角标即落字：x 键角标为全角 `。`（2026-12-21 定稿），
+  上滑/长按弹层与之同字，不再出现「键面半角 `.` / 落字全角 `。`」的
+  不一致；z/c 的 `@`/`#` 仍为半角。
 
 ### 9.7 手写输入（issue #28）
 
@@ -1223,8 +1287,12 @@ onImeGestureDeleteAll/Restore（同步读写输入框）：空删保留既有快
 
 - 上滑副符号（数字/符号直上屏，中文模式数字保持半角）、下滑大写；
   中文模式 flick 值按 CN_ALTS 表输出。
-- 长按弹层：相对跟手选中（与 T9 三行弹层同款，t9.md §3）——高亮锚在
-  预选格（大写形）上、跟随手指相对按下点的位移移动，手指不必先滑上
+- 长按弹层：26 键字母按「左大写 / 中符号 / 右小写」排列，中格符号为预选
+  （长按直接松手落符号）；全拼 qwertyuiop 行中格是数字且同样预选（行首 q /
+  行尾 p 的边缘格预选让位，整行统一落数字）；带重音/分组/外挂 choices 的
+  多格弹层保持原顺序。
+  相对跟手选中（与 T9 三行弹层同款，t9.md §3）——高亮锚在预选格上、
+  跟随手指相对按下点的位移移动，手指不必先滑上
   浮层；虚拟光标滑出卡片边界进入取消态（淡出 + 「松手撤销」toast，拖回
   恢复），手感档（popupSnap）缩放抖动死区与边界容差；
   `elementFromPoint` 出键取消长按；长按 timer 挂 touchcancel 清理

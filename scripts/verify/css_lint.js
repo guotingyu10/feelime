@@ -115,5 +115,16 @@ for (const id of declared) {
 }
 pass('R3 overflow', `all ${declared.length} harness scroll containers exist in CSS`);
 
+// ---- R4: cursor tools layout — Shift pinned left, arrows pushed right.
+// The DOM order stays shift,left,up,down,right; the left arrow's auto margin
+// consumes the free space so the arrow cluster hugs the right edge.
+const cursorRightRule = /#candidates\.cursor-bar\s+\.cursor-tool\[data-cursor-key="left"\]\s*\{[^}]*margin-left:\s*auto/.test(CSS);
+if (!cursorRightRule) {
+    fail('R4 cursor layout',
+        'missing `#candidates.cursor-bar .cursor-tool[data-cursor-key="left"] ' +
+        '{ margin-left: auto }` — Shift must stay left, arrows right');
+}
+pass('R4 cursor layout', 'Shift pinned left, arrow cluster pushed right');
+
 console.log(failures ? `\ncss_lint: ${failures} failure(s)` : '\ncss_lint: all rules pass');
 process.exit(failures ? 1 : 0);

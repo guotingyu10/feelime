@@ -1183,11 +1183,11 @@ class TextInputCoordinator(
         return dispatch(EngineCommand.EnterRaw)
     }
 
-    fun choose(expectedRevision: Long, candidateId: String): DispatchAck {
+    fun choose(expectedRevision: Long, candidateId: String, pickOnce: Boolean = false): DispatchAck {
         userInputGeneration++
         invalidateDeleteSnapshot()
         invalidateWordUndo()
-        return dispatch(EngineCommand.Choose(expectedRevision, candidateId))
+        return dispatch(EngineCommand.Choose(expectedRevision, candidateId, pickOnce))
     }
 
     /** 删除当前高亮候选（librime Shift+Delete 通道）。 */

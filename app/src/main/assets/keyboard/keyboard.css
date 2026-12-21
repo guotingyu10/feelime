@@ -703,6 +703,9 @@ body.settings-page #candidateBar > .tool { display: none; }
 /* Author display:flex beats the UA [hidden] rule - compose controls and the
  * M4 toolbar swap never actually hid without this (review: P1). */
 #candidateBar .tool[hidden] { display: none; }
+/* F 键移入长按菜单（用户 2026-12-21）：候选条不再常驻设置入口，
+   点击入口改为模式长按菜单尾部的「F 键盘设置」行。 */
+#candidateBar #setupButton[data-in-menu="1"] { display: none !important; }
 /* The clipboard/favorites panel replaces the toolbar row entirely. */
 #candidateBar[hidden] { display: none; }
 #clipboardHintBar {
@@ -782,6 +785,39 @@ body.settings-page #candidateBar > .tool { display: none; }
 .candidate:active, .candidate.active-touch { background: var(--pressed); }
 /* First candidate: accent text on a pill (both themes, reference behaviour). */
 .candidate.first { color: var(--accent-text); background: var(--pill); }
+
+/* 候选池空态的方向键工具：占同一条 40px 候选条，不增加键盘高度。
+   Shift 点亮后方向键带 SHIFT 扩选（复用编辑面板的「选择」语义）。 */
+#candidates.cursor-bar { gap: 6px; }
+/* Shift 固定最左（原位置）；左/上/下/右整体靠右：用 auto 外边距吃掉
+   #candidates 的剩余空间，DOM 顺序与 40px 槽位都不变，不增加键盘高度。 */
+#candidates.cursor-bar .cursor-tool[data-cursor-key="left"] { margin-left: auto; }
+.cursor-tool {
+    flex: none;
+    width: 38px;
+    min-height: 34px;
+    padding: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border: 0;
+    border-radius: 8px;
+    background: var(--pill);
+    color: var(--icon);
+    font-size: 18px;
+    font-weight: 600;
+}
+.cursor-tool.armed {
+    background: var(--mod-active-bg, #103a24);
+    color: var(--accent-text, var(--accent));
+    box-shadow: inset 0 0 0 1px var(--accent);
+}
+
+/* 收起键落点（设置页可切，默认左）：只改 flex order，DOM 锚点不变。 */
+body:not([data-hide-side]) #hide,
+body[data-hide-side="left"] #hide { order: -1; }
+body[data-hide-side="right"] #hide { order: 0; }
+/* 隐藏键盘收回按钮开关（默认开）：JS 只切 hidden 属性，既有 #hide[hidden] 规则生效。 */
 
 #mic.listening { background: var(--mod-active-bg, #103a24); box-shadow: inset 0 0 0 1.5px var(--accent); color: var(--accent-text); animation: pulse 1.3s ease-in-out infinite; }
 #mic.loading { opacity: .55; color: var(--accent-text); }
@@ -2265,6 +2301,13 @@ body.landscape #ctrlLayer .ctrl-close svg { width: 12px; height: 12px; }
     min-width: 22px;
     text-align: center;
     font-size: 10.5px;
+    color: var(--muted);
+}
+/* F 键（键盘设置）从候选条移入本菜单后的尾部从属行。 */
+#modeMenu button.settings-entry {
+    margin-top: 2px;
+    border-top: 1px solid var(--divider, #ffffff1f);
+    border-radius: 0 0 7px 7px;
     color: var(--muted);
 }
 /* 快捷切换配对入口（round-5）：菜单尾部的从属行——弱色 + 上分隔线，

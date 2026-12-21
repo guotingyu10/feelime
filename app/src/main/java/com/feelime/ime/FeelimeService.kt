@@ -3415,6 +3415,13 @@ class FeelimeService : InputMethodService(), AsrEngine.Listener, InkEngineListen
             .put("symbolCategories", CustomKeysStore(this).symbolCategories())
             .put("bubbleLinger", readBubbleLinger(this))
             .put("toastMs", readToastMs(this))
+            .put("deleteToast", readDeleteToast(this))
+            .put("pickOnce", readPickOnce(this))
+            .put("hideSide", readHideSide(this))
+            .put("hideKeyHidden", readHideKeyHidden(this))
+            .put("disabledCandidates", JSONArray().apply {
+                readDisabledCandidates(this@FeelimeService).forEach { put(it) }
+            })
             // #39 横屏三级页三项 + 挖孔安全区实测值（css px，竖屏恒 0）。
             // safeSide 只有横屏需要（SHORT_EDGES 铺进挖孔区后键区让位用），
             // 与安全区开关分开下发：开关管要不要让，insets 管让多少。
@@ -4710,6 +4717,23 @@ class FeelimeService : InputMethodService(), AsrEngine.Listener, InkEngineListen
                     keyboardPrefs.edit().putBoolean(PREF_KEY_BUBBLE, value == "1" || value == "true").commit()
                     ACTION_KEYBOARD_PREFS_CHANGED
                 }
+                "deleteToast" -> {
+                    keyboardPrefs.edit().putBoolean(PREF_DELETE_TOAST, value == "1" || value == "true").commit()
+                    ACTION_KEYBOARD_PREFS_CHANGED
+                }
+                "pickOnce" -> {
+                    keyboardPrefs.edit().putBoolean(PREF_PICK_ONCE, value == "1" || value == "true").commit()
+                    ACTION_KEYBOARD_PREFS_CHANGED
+                }
+                "hideSide" -> {
+                    if (value !in listOf("left", "right")) return@guarded
+                    keyboardPrefs.edit().putString(PREF_HIDE_SIDE, value).commit()
+                    ACTION_KEYBOARD_PREFS_CHANGED
+                }
+                "hideKeyHidden" -> {
+                    keyboardPrefs.edit().putBoolean(PREF_HIDE_KEY_HIDDEN, value == "1" || value == "true").commit()
+                    ACTION_KEYBOARD_PREFS_CHANGED
+                }
                 "cnEnComposingGuard" -> {
                     // #89 键盘页内嵌快捷设置同源（setQuickPref 布尔只认 1/0）
                     keyboardPrefs.edit().putBoolean(PREF_CN_EN_COMPOSING_GUARD, value == "1" || value == "true").commit()
@@ -5097,7 +5121,7 @@ class FeelimeService : InputMethodService(), AsrEngine.Listener, InkEngineListen
                 rejectedCalls += 1
                 return@guarded
             }
-            coordinator.choose(revision, candidateId)
+            coordinator.choose(revision, candidateId, readPickOnce(this@FeelimeService))
         }
 
         /** #H 硬键盘选词通道（choosePoolCandidate 的 hw 分支）：同构
@@ -5114,7 +5138,9 @@ class FeelimeService : InputMethodService(), AsrEngine.Listener, InkEngineListen
                 Diagnostics.log("hwkey", "staleGen bridge=hwChoose gen=$gen")
                 return@guarded
             }
-            coordinator.hwTag(seq) { coordinator.choose(revision, candidateId) }
+            coordinator.hwTag(seq) {
+                coordinator.choose(revision, candidateId, readPickOnce(this@FeelimeService))
+            }
         }
 
         @JavascriptInterface
@@ -5838,6 +5864,17 @@ class FeelimeService : InputMethodService(), AsrEngine.Listener, InkEngineListen
                 }
                 onMain { coordinator.deleteCandidate(candidateId) }
             }
+
+        /** 禁用候选词：只写禁词表，不动引擎词库（固定词库的词也能禁）。
+         * 写盘后广播触发 hello 重推；键盘侧同时做本地过滤，禁词立即消失。 */
+        @JavascriptInterface
+        fun disableCandidate(text: String, token: String) = guarded(token, limited = false) {
+            if (!addDisabledCandidate(this@FeelimeService, text)) {
+                rejectedCalls += 1
+                return@guarded
+            }
+            sendBroadcast(Intent(ACTION_KEYBOARD_PREFS_CHANGED).setPackage(packageName))
+        }
 
         @JavascriptInterface
         fun getClipboard(token: String) = guarded(token, limited = false) {

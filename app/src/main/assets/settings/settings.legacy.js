@@ -959,6 +959,16 @@ const I18N = {
     "input.feel.bubbleLingerHint": "\u677E\u624B\u540E\u6C14\u6CE1\u591A\u505C\u7559\u4E00\u4F1A\u513F\u518D\u6D88\u5931\uFF0C\u770B\u5F97\u6E05\u6309\u4E86\u4EC0\u4E48\uFF1B0 \u4E3A\u7ACB\u5373\u6D88\u5931\u3002",
     "input.feel.toastMs": "\u63D0\u793A\u505C\u7559\u65F6\u957F",
     "input.feel.toastMsHint": "\u952E\u76D8\u4E0A\u7684\u63D0\u793A\u6761\uFF08\u5982\u300C\u5DF2\u64A4\u9500\u672C\u6B21\u542C\u5199\u300D\uFF09\u663E\u793A\u591A\u4E45\uFF0C300-10000 \u6BEB\u79D2\uFF0C\u9ED8\u8BA4 1600\uFF1B\u591A\u884C\u957F\u63D0\u793A\u4F1A\u9002\u5F53\u5EF6\u957F\uFF0C\u6700\u591A\u589E\u52A0 50%\u3002",
+    "input.feel.deleteToast": "\u7981\u7528\u5019\u9009\u8BCD\u540E\u63D0\u793A",
+    "input.feel.deleteToastHint": "\u7981\u7528\u5019\u9009\u8BCD\u540E\u5F39\u51FA\u300C\u5DF2\u7981\u7528\u5019\u9009\u8BCD\u300D\u63D0\u793A\u6761\uFF1B\u9ED8\u8BA4\u5173\u95ED\uFF0C\u7981\u7528\u672C\u8EAB\u7167\u5E38\u6267\u884C\u3002",
+    "input.feel.pickOnce": "\u9009\u8BCD\u4E00\u6B21",
+    "input.feel.pickOnceHint": "\u9009\u4E00\u4E2A\u8BCD\u540E\u7ACB\u5373\u4E0A\u5C4F\u3001\u4E22\u5F03\u5269\u4F59\u672A\u9009\u8F93\u5165\uFF0C\u5019\u9009\u8BCD\u4E0D\u518D\u51FA\u73B0\uFF1B\u4E00\u6B21\u53EA\u9009\u4E00\u4E2A\u8BCD\u3002\u9ED8\u8BA4\u5F00\u542F\uFF0C\u5173\u95ED\u5219\u7EC4\u8BCD\u53EF\u8FDE\u7EED\u9009\u8BCD\u3002",
+    "input.feel.hideKeyHidden": "\u9690\u85CF\u952E\u76D8\u6536\u56DE\u6309\u94AE",
+    "input.feel.hideKeyHiddenHint": "\u5F00\u542F\u540E\u9690\u85CF\u5C4F\u5E55\u952E\u76D8\u4E0A\u7684\u6536\u56DE\u6309\u94AE\uFF0C\u7528\u5B89\u5353\u7CFB\u7EDF\u8FD4\u56DE\u952E\u6536\u56DE\u952E\u76D8\uFF1B\u9ED8\u8BA4\u5F00\u542F\u3002",
+    "input.feel.hideSide": "\u6536\u8D77\u952E\u4F4D\u7F6E",
+    "input.feel.hideSideHint": "\u952E\u76D8\u6536\u8D77\u6309\u94AE\u653E\u5728\u5019\u9009\u6761\u5DE6\u4FA7\u8FD8\u662F\u53F3\u4FA7\uFF1B\u9ED8\u8BA4\u5DE6\u4FA7\u3002",
+    "input.feel.hideSideLeft": "\u5DE6\u4FA7",
+    "input.feel.hideSideRight": "\u53F3\u4FA7",
     "search.placeholder": "\u641C\u7D22\u8BBE\u7F6E\uFF1A\u9AD8\u5EA6\u3001\u6C14\u6CE1\u3001\u53CC\u62FC\u3001\u8BCD\u5E93\u2026",
     "search.noResults": "\u6CA1\u6709\u5339\u914D\u7684\u8BBE\u7F6E\u9879",
     "action.saveCustom": "\u4FDD\u5B58\u5B9A\u5236",
@@ -2174,6 +2184,16 @@ const I18N = {
     "input.feel.bubbleLingerHint": "How long the bubble stays after release; 0 hides it instantly.",
     "input.feel.toastMs": "Toast duration",
     "input.feel.toastMsHint": "How long on-keyboard notices stay up, 300-10000 ms; default 1600. Multiline notices may stay up to 50% longer.",
+    "input.feel.deleteToast": "Candidate-disable notice",
+    "input.feel.deleteToastHint": "Show a toast after disabling a candidate. Off by default; the word stays hidden either way.",
+    "input.feel.pickOnce": "Pick once",
+    "input.feel.pickOnceHint": "After picking a word, commit it immediately and discard the remaining unselected input; candidates no longer appear. One pick selects just one word. On by default; turn off for continuous multi-word selection.",
+    "input.feel.hideKeyHidden": "Hide keyboard-dismiss key",
+    "input.feel.hideKeyHiddenHint": "Turn on to hide the dismiss key and use the Android back key instead. On by default.",
+    "input.feel.hideSide": "Hide key position",
+    "input.feel.hideSideHint": "Place the keyboard-dismiss button on the left or right of the candidate bar; left by default.",
+    "input.feel.hideSideLeft": "Left",
+    "input.feel.hideSideRight": "Right",
     "search.placeholder": "Search settings: height, bubble, double-pinyin, lexicon\u2026",
     "search.noResults": "No matching settings",
     "action.saveCustom": "Save custom layout",
@@ -3959,6 +3979,14 @@ function renderFeel(state) {
     toastMsInput.value = String(ms);
     rangeOut("toastMs", ms + " ms");
   }
+  const deleteToast = $("deleteToast");
+  if (deleteToast) deleteToast.checked = state.deleteToast === true;
+  const pickOnce = $("pickOnce");
+  if (pickOnce) pickOnce.checked = state.pickOnce !== false;
+  const hideKeyHidden = $("hideKeyHidden");
+  if (hideKeyHidden) hideKeyHidden.checked = state.hideKeyHidden !== false;
+  const hideSide = $("hideSide");
+  if (hideSide) hideSide.value = state.hideSide === "right" ? "right" : "left";
   const pvBg = /* @__PURE__ */ __name((imgKey, srcKey) => state[srcKey] && state[srcKey] !== "none" && state[imgKey] ? `url("${state[imgKey].startsWith("https://feelime.local/keyboard/background/") ? state[imgKey] : "data:image/jpeg;base64," + state[imgKey]}")` : "none", "pvBg");
   pvBgLightImg = pvBg("bgImageLight", "bgImageLightSource");
   pvBgDarkImg = pvBg("bgImageDark", "bgImageDarkSource");
@@ -8280,6 +8308,10 @@ $("toastMs").addEventListener("input", (event) => {
   rangeOut("toastMs", `${parseInt(event.target.value, 10)} ms`);
 });
 $("toastMs").addEventListener("change", (event) => call("setToastMs", parseInt(event.target.value, 10)));
+$("deleteToast").addEventListener("change", (event) => call("setDeleteToast", event.target.checked));
+$("pickOnce").addEventListener("change", (event) => call("setPickOnce", event.target.checked));
+$("hideKeyHidden").addEventListener("change", (event) => call("setHideKeyHidden", event.target.checked));
+$("hideSide").addEventListener("change", (event) => call("setHideSide", event.target.value));
 $("keycapFont").addEventListener("input", (event) => {
   $("keycapFontOut").textContent = `${parseInt(event.target.value, 10)}%`;
 });

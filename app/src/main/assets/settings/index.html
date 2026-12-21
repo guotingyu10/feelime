@@ -254,6 +254,37 @@
         <input type="range" id="toastMs" class="slider" min="300" max="10000" step="100" value="1600" aria-label="提示停留时长" data-i18n-aria="input.feel.toastMs" data-keywords="toast 提示 停留 时长 撤销 时间 毫秒">
       </span>
     </div>
+    <label class="row switch-row" for="deleteToast">
+      <span class="row-label">
+        <span data-i18n="input.feel.deleteToast">禁用候选词后提示</span>
+        <small data-i18n="input.feel.deleteToastHint">禁用候选词后弹出「已禁用候选词」提示条；默认关闭，禁用本身照常执行。</small>
+      </span>
+      <input type="checkbox" id="deleteToast" data-keywords="禁用 提示 候选词 词库 toast disable learned words notice" class="toggle">
+    </label>
+    <label class="row switch-row" for="pickOnce">
+      <span class="row-label">
+        <span data-i18n="input.feel.pickOnce">选词一次</span>
+        <small data-i18n="input.feel.pickOnceHint">选一个词后立即上屏、丢弃剩余未选输入，候选词不再出现；一次只选一个词。默认开启，关闭则组词可连续选词。</small>
+      </span>
+      <input type="checkbox" id="pickOnce" data-keywords="选词 一次 候选 连续 选词后 pick once" class="toggle">
+    </label>
+    <label class="row switch-row" for="hideKeyHidden">
+      <span class="row-label">
+        <span data-i18n="input.feel.hideKeyHidden">隐藏键盘收回按钮</span>
+        <small data-i18n="input.feel.hideKeyHiddenHint">开启后隐藏屏幕键盘上的收回按钮，用安卓系统返回键收回键盘；默认开启。</small>
+      </span>
+      <input type="checkbox" id="hideKeyHidden" data-keywords="隐藏 收起键 键盘 返回键 收回 按钮 hide keyboard back key switch toggle" class="toggle">
+    </label>
+    <div class="row language-row">
+      <span class="row-label">
+        <span data-i18n="input.feel.hideSide">收起键位置</span>
+        <small data-i18n="input.feel.hideSideHint">键盘收起按钮放在候选条左侧还是右侧；默认左侧。</small>
+      </span>
+      <select id="hideSide" class="select" data-keywords="收起 键盘 左侧 右侧 位置 hide keyboard side left right" aria-label="收起键位置" data-i18n-aria="input.feel.hideSide">
+        <option value="left" data-i18n="input.feel.hideSideLeft">左侧</option>
+        <option value="right" data-i18n="input.feel.hideSideRight">右侧</option>
+      </select>
+    </div>
     <div class="row language-row">
       <span class="row-label">
         <span data-i18n="input.feel.kbHeight">键盘高度</span>

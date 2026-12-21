@@ -71,7 +71,13 @@ sealed interface EngineCommand {
      * 无位移（已在边界）不触发重算。仅 rime 引擎支持，其余引擎
      * 回 INVALID_COMMAND（coordinator 侧按能力白名单先挡）。 */
     data class MovePreeditCursor(val steps: Int) : EngineCommand
-    data class Choose(val expectedRevision: Long, val candidateId: String) : EngineCommand
+    /** 选词一次：选中词直接上屏、丢弃剩余未选输入（preedit 里 librime
+     *  部分选词留下的「你hk」）。默认关=连续选词，行为不变。 */
+    data class Choose(
+        val expectedRevision: Long,
+        val candidateId: String,
+        val pickOnce: Boolean = false,
+    ) : EngineCommand
     data class PageNext(val expectedRevision: Long) : EngineCommand
     data class PagePrevious(val expectedRevision: Long) : EngineCommand
 

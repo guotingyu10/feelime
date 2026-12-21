@@ -244,6 +244,10 @@ class MockSettingsNative {
     setVoiceReadyHaptic(...a) { this._rec('setVoiceReadyHaptic', a); }
     setBubbleLinger(...a) { this._rec('setBubbleLinger', a); }
     setToastMs(...a) { this._rec('setToastMs', a); }
+    setDeleteToast(...a) { this._rec('setDeleteToast', a); }
+    setPickOnce(...a) { this._rec('setPickOnce', a); }
+    setHideSide(...a) { this._rec('setHideSide', a); }
+    setHideKeyHidden(...a) { this._rec('setHideKeyHidden', a); }
     setBottomSymSplit(...a) { this._rec('setBottomSymSplit', a); }
     saveUserWords(...a) { this._rec('saveUserWords', a); }
     setFlickSwap(...a) { this._rec('setFlickSwap', a); }
@@ -3258,6 +3262,53 @@ test('appearance page reflects state and commits themeMode / keyOpacity with the
         .handler({ target: { checked: true } });
     equal(world.lastCall('setKeyBubble').args, [true, world.token],
         'key bubble commit + token');
+
+    // 删除自选词提示开关：默认关、回显、拨动即过桥。
+    const deleteToastToggle = world.$('deleteToast');
+    assert(deleteToastToggle, 'deletion notice switch exists');
+    equal(deleteToastToggle.checked, false, 'deletion notice defaults off');
+    world.push({ ...BASE_STATE, deleteToast: true });
+    equal(deleteToastToggle.checked, true, 'deletion notice follows state');
+    deleteToastToggle.listeners.find(l => l.type === 'change')
+        .handler({ target: { checked: false } });
+    equal(world.lastCall('setDeleteToast').args, [false, world.token],
+        'deletion notice commit + token');
+
+    // 选词一次开关：默认开、回显、拨动即过桥。
+    const pickOnceToggle = world.$('pickOnce');
+    assert(pickOnceToggle, 'pick-once switch exists');
+    world.push({ ...BASE_STATE });
+    equal(pickOnceToggle.checked, true, 'pick-once defaults on');
+    world.push({ ...BASE_STATE, pickOnce: false });
+    equal(pickOnceToggle.checked, false, 'pick-once follows state');
+    pickOnceToggle.listeners.find(l => l.type === 'change')
+        .handler({ target: { checked: true } });
+    equal(world.lastCall('setPickOnce').args, [true, world.token],
+        'pick-once commit + token');
+
+    // 收起键位置：默认左、回显、切换即过桥。
+    const hideSideSelect = world.$('hideSide');
+    assert(hideSideSelect, 'hide-side select exists');
+    world.push({ ...BASE_STATE });
+    equal(hideSideSelect.value, 'left', 'hide key defaults to left');
+    world.push({ ...BASE_STATE, hideSide: 'right' });
+    equal(hideSideSelect.value, 'right', 'hide side follows state');
+    hideSideSelect.listeners.find(l => l.type === 'change')
+        .handler({ target: { value: 'left' } });
+    equal(world.lastCall('setHideSide').args, ['left', world.token],
+        'hide side commit + token');
+
+    // 隐藏键盘收回按钮开关：默认开、回显、拨动即过桥。
+    const hideKeyHiddenToggle = world.$('hideKeyHidden');
+    assert(hideKeyHiddenToggle, 'hide-key-hidden switch exists');
+    world.push({ ...BASE_STATE });
+    equal(hideKeyHiddenToggle.checked, true, 'hide-key-hidden defaults on');
+    world.push({ ...BASE_STATE, hideKeyHidden: false });
+    equal(hideKeyHiddenToggle.checked, false, 'hide-key-hidden follows state');
+    hideKeyHiddenToggle.listeners.find(l => l.type === 'change')
+        .handler({ target: { checked: true } });
+    equal(world.lastCall('setHideKeyHidden').args, [true, world.token],
+        'hide-key-hidden commit + token');
 
     // #89 组词防误触开关：默认关、回显、拨动即过桥
     const guardToggle = world.$('cnEnComposingGuard');

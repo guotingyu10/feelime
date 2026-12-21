@@ -224,6 +224,19 @@ fun readSpaceHoldText(context: Context): String {
 const val PREF_KEY_OPACITY = "key_opacity"
 /** 按键气泡（issue #30-1，默认关）：按下时放大预览所按字符。 */
 const val PREF_KEY_BUBBLE = "key_bubble"
+/** 删除自选词后的成功提示（默认关）：提示条停留太久可关掉，删除本身照常执行。 */
+const val PREF_DELETE_TOAST = "delete_toast"
+/** 选词后不再显示其他候选词、一次选词只选一个（默认开）：选词提交后
+ *  结束组合并丢弃剩余未选输入，候选条不再出现后继候选。 */
+const val PREF_PICK_ONCE = "pick_once"
+/** 键盘收起键落在候选条左侧还是右侧（默认 left）。 */
+const val PREF_HIDE_SIDE = "hide_side"
+/** 是否隐藏键盘收回按钮（默认开）：开启后键盘侧隐藏 #hide，靠系统返回键收键盘。 */
+const val PREF_HIDE_KEY_HIDDEN = "hide_key_hidden"
+/** 禁用候选词表（JSON 数组）：禁用的词不再出现在任何候选通道。 */
+const val PREF_DISABLED_CANDIDATES = "disabled_candidates"
+private const val MAX_DISABLED_CANDIDATES = 500
+private const val MAX_DISABLED_WORD_CHARS = 64
 const val PREF_KEY_SHADOW = "key_shadow"
 const val PREF_PINYIN_LOWERCASE = "pinyin_lowercase"
 
@@ -386,6 +399,58 @@ fun readVoiceButtonOpacity(context: Context) = readKeyboardOpacity(context, PREF
 fun readKeyBubble(context: Context): Boolean =
     context.getSharedPreferences(KEYBOARD_PREFS_FILE, Context.MODE_PRIVATE)
         .getBoolean(PREF_KEY_BUBBLE, false)
+
+fun readDeleteToast(context: Context): Boolean =
+    context.getSharedPreferences(KEYBOARD_PREFS_FILE, Context.MODE_PRIVATE)
+        .getBoolean(PREF_DELETE_TOAST, false)
+
+fun readPickOnce(context: Context): Boolean =
+    context.getSharedPreferences(KEYBOARD_PREFS_FILE, Context.MODE_PRIVATE)
+        .getBoolean(PREF_PICK_ONCE, true)
+
+/** 收起键位置：只认 left/right，坏值回落默认 left。 */
+fun readHideSide(context: Context): String {
+    val raw = context.getSharedPreferences(KEYBOARD_PREFS_FILE, Context.MODE_PRIVATE)
+        .getString(PREF_HIDE_SIDE, "left") ?: "left"
+    return if (raw == "right") "right" else "left"
+}
+
+/** 隐藏键盘收回按钮开关（默认开）：开启后隐藏 #hide，靠系统返回键收键盘。 */
+fun readHideKeyHidden(context: Context): Boolean =
+    context.getSharedPreferences(KEYBOARD_PREFS_FILE, Context.MODE_PRIVATE)
+        .getBoolean(PREF_HIDE_KEY_HIDDEN, true)
+
+/** 禁词表真相源：存 pref 随 feelime_keyboard 一起备份/恢复；坏值当空表。 */
+fun readDisabledCandidates(context: Context): List<String> {
+    val raw = context.getSharedPreferences(KEYBOARD_PREFS_FILE, Context.MODE_PRIVATE)
+        .getString(PREF_DISABLED_CANDIDATES, null) ?: return emptyList()
+    return try {
+        val array = JSONArray(raw)
+        val words = LinkedHashSet<String>()
+        for (i in 0 until array.length()) {
+            val word = array.optString(i).trim()
+            if (word.isNotEmpty() && word.length <= MAX_DISABLED_WORD_CHARS) words.add(word)
+            if (words.size >= MAX_DISABLED_CANDIDATES) break
+        }
+        words.toList()
+    } catch (_: Exception) {
+        emptyList()
+    }
+}
+
+/** 追加一个禁词；已存在视为成功（幂等）。超限/坏词拒绝，不写盘。 */
+fun addDisabledCandidate(context: Context, text: String): Boolean {
+    val word = text.trim()
+    if (word.isEmpty() || word.length > MAX_DISABLED_WORD_CHARS) return false
+    val current = readDisabledCandidates(context)
+    if (word in current) return true
+    if (current.size >= MAX_DISABLED_CANDIDATES) return false
+    val array = JSONArray()
+    current.forEach { array.put(it) }
+    array.put(word)
+    return context.getSharedPreferences(KEYBOARD_PREFS_FILE, Context.MODE_PRIVATE)
+        .edit().putString(PREF_DISABLED_CANDIDATES, array.toString()).commit()
+}
 
 fun readVoiceFirst(context: Context): Boolean =
     context.getSharedPreferences(KEYBOARD_PREFS_FILE, Context.MODE_PRIVATE)
@@ -1110,6 +1175,13 @@ class SettingsBridge(
             .put("voiceReadyHaptic", readVoiceReadyHapticEnabled(context))
             .put("bubbleLinger", readBubbleLinger(context))
             .put("toastMs", readToastMs(context))
+            .put("deleteToast", readDeleteToast(context))
+            .put("pickOnce", readPickOnce(context))
+            .put("hideSide", readHideSide(context))
+            .put("hideKeyHidden", readHideKeyHidden(context))
+            .put("disabledCandidates", JSONArray().apply {
+                readDisabledCandidates(context).forEach { put(it) }
+            })
             // 验收 2026-09-24：state push 漏 flickSwap，设置页回显恒 false，
             // 点开开关后 pushState 一到就弹回——「开了看不出开」。
             .put("flickSwap", readFlickSwap(context))
@@ -2362,6 +2434,51 @@ class SettingsBridge(
     fun setKeyBubble(on: Boolean, token: String) = guarded(token) {
         context.getSharedPreferences(KEYBOARD_PREFS_FILE, Context.MODE_PRIVATE)
             .edit().putBoolean(PREF_KEY_BUBBLE, on).commit()
+        context.sendBroadcast(
+            Intent(ACTION_KEYBOARD_PREFS_CHANGED).setPackage(context.packageName),
+        )
+        pushState()
+    }
+
+    /** 删除自选词后是否弹「已从自选词词库删除」提示，默认关。 */
+    @JavascriptInterface
+    fun setDeleteToast(on: Boolean, token: String) = guarded(token) {
+        context.getSharedPreferences(KEYBOARD_PREFS_FILE, Context.MODE_PRIVATE)
+            .edit().putBoolean(PREF_DELETE_TOAST, on).commit()
+        context.sendBroadcast(
+            Intent(ACTION_KEYBOARD_PREFS_CHANGED).setPackage(context.packageName),
+        )
+        pushState()
+    }
+
+    /** 选词一次：选词后结束组合、丢弃剩余输入，默认开。 */
+    @JavascriptInterface
+    fun setPickOnce(on: Boolean, token: String) = guarded(token) {
+        context.getSharedPreferences(KEYBOARD_PREFS_FILE, Context.MODE_PRIVATE)
+            .edit().putBoolean(PREF_PICK_ONCE, on).commit()
+        context.sendBroadcast(
+            Intent(ACTION_KEYBOARD_PREFS_CHANGED).setPackage(context.packageName),
+        )
+        pushState()
+    }
+
+    /** 收起键位置：设置页下拉传 left/right，坏值拒绝不落盘。 */
+    @JavascriptInterface
+    fun setHideSide(side: String, token: String) = guarded(token) {
+        if (side != "left" && side != "right") return@guarded
+        context.getSharedPreferences(KEYBOARD_PREFS_FILE, Context.MODE_PRIVATE)
+            .edit().putString(PREF_HIDE_SIDE, side).commit()
+        context.sendBroadcast(
+            Intent(ACTION_KEYBOARD_PREFS_CHANGED).setPackage(context.packageName),
+        )
+        pushState()
+    }
+
+    /** 隐藏键盘收回按钮：默认开；开启后键盘侧隐藏 #hide，靠系统返回键收键盘。 */
+    @JavascriptInterface
+    fun setHideKeyHidden(on: Boolean, token: String) = guarded(token) {
+        context.getSharedPreferences(KEYBOARD_PREFS_FILE, Context.MODE_PRIVATE)
+            .edit().putBoolean(PREF_HIDE_KEY_HIDDEN, on).commit()
         context.sendBroadcast(
             Intent(ACTION_KEYBOARD_PREFS_CHANGED).setPackage(context.packageName),
         )

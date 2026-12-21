@@ -25,7 +25,7 @@ import os as _os, sys as _sys; _sys.path.insert(0, _os.path.dirname(_os.path.dir
 import device_verify as d
 
 RESULTS = []
-DELETE_WORD_LABELS = ("删除自造词", "Delete learned word")
+DELETE_WORD_LABELS = ("禁用自造词", "Disable learned word")
 BUILTIN_DELETE_TOAST_MARKERS = ("固定词库", "built-in word")
 LEARNED_DELETE_TOAST_MARKERS = ("已从自选词词库删除", "learned words")
 

@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Device gates (any-candidate delete / meta wire / landscape / ASR settings).
 
-#1  any candidate (not just the pool head) is deletable through the real
-    librime: a non-head long-press offers 删除自造词, confirm deletes the
-    word from the userdb (stays deleted on recompose).
+#1  any candidate (not just the pool head) can be disabled: a non-head
+    long-press offers 禁用自造词, confirm hides the word from every candidate
+    channel (stays hidden on recompose, persisted in prefs).
 #5  control-key combos carry the LEFT meta variants on the wire (logcat
     `FeelimeBridge keyEvent ... wire=`); a second tap on an armed sticky
     modifier fires the BARE left key (Win -> META_LEFT alone).
@@ -26,7 +26,7 @@ import os as _os, sys as _sys; _sys.path.insert(0, _os.path.dirname(_os.path.dir
 import device_verify as d
 
 RESULTS = []
-DELETE_WORD_LABELS = ("删除自造词", "Delete learned word")
+DELETE_WORD_LABELS = ("禁用自造词", "Disable learned word")
 
 STATE_JS = ("(() => ({ composing: document.body.classList.contains('composing'),"
             " cands: [...document.querySelectorAll('#candidates .candidate:not(.clipboard-suggestion)')].map(b => b.textContent),"
@@ -262,7 +262,7 @@ def main():
                                    for item in st["menuItems"]),
            str({"menu": st["menuItems"]}))
     ev("(() => { const b = [...document.getElementById('itemMenu').children]"
-       ".find(x => x.textContent === '删除自造词' || x.textContent === 'Delete learned word');"
+       ".find(x => x.textContent === '禁用自造词' || x.textContent === 'Disable learned word');"
        " if (!b) return 'no'; b.click(); return 'ok'; })()")
     time.sleep(0.5)
     st = state()
