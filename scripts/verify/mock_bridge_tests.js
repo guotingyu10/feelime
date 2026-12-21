@@ -678,7 +678,8 @@ test('symbol custom phrases reorder to slot 3; CJK entries keep engine order (is
 test('symbol candidates climb with use counts (issue #81)', () => {
     const world = fresh({ mode: 'pinyin' });
     // #81 二轮：词频排序是总开关（默认关）——开着才有爬升行为。
-    world.hello({ mode: 'pinyin', symbolFreqSort: true });
+    // 3.76.35 起「关闭调频」默认开，需先关掉它才能单独测词频排序。
+    world.hello({ mode: 'pinyin', symbolFreqSort: true, closeFreq: false });
     const cells = () => [...world.$('candidates').querySelectorAll('.candidate')];
     const bar = () => JSON.stringify(cells().map(node => node.textContent));
     const feed = rev => world.engineState({ mode: 'pinyin', revision: rev,
@@ -9394,6 +9395,91 @@ test('any candidate can be disabled by its word', () => {
     en.engineState({ mode: 'direct', revision: 1, composing: '', rawInput: '',
         candidates: [], hasNextPage: false });
     equal(0, 0, 'english mode skips the feature (no rime user lexicon)');
+});
+
+test('closeFreq default suppresses symbol frequency promotion; turning it off restores it', () => {
+    const world = fresh({ mode: 'pinyin' });
+    equal(world.context.window.Feelime.debugState().closeFreq, true, 'closeFreq defaults on');
+    const cells = () => [...world.$('candidates').querySelectorAll('.candidate')];
+    const bar = () => JSON.stringify(cells().map(node => node.textContent));
+    const feed = rev => world.engineState({ mode: 'pinyin', revision: rev,
+        composing: 'shang', rawInput: 'shang',
+        candidates: [
+            { id: 'p0', text: '↑' }, { id: 'p1', text: '★' },
+            { id: 'c1', text: '上' }, { id: 'c2', text: '商' }, { id: 'c3', text: '伤' },
+        ], hasNextPage: false });
+    // 关闭调频默认开：即便单独打开「基于词频排序」，符号也不升位。
+    world.hello({ mode: 'pinyin', symbolFreqSort: true, closeFreq: true });
+    feed(1);
+    for (let i = 0; i < 6; i++) {
+        feed(10 + i);
+        cells().find(node => node.textContent === '★').click();
+    }
+    feed(20);
+    equal(bar(), JSON.stringify(['上', '商', '↑', '★', '伤']),
+        'closeFreq overrides symbolFreqSort: no auto promotion');
+    // 关闭「关闭调频」后，「基于词频排序」恢复生效。
+    world.hello({ mode: 'pinyin', symbolFreqSort: true, closeFreq: false });
+    feed(30);
+    for (let i = 0; i < 6; i++) {
+        feed(40 + i);
+        cells().find(node => node.textContent === '★').click();
+    }
+    feed(50);
+    assert(bar().startsWith('["★"'), 'closeFreq off restores symbol frequency promotion');
+});
+
+test('long-press candidate moves it up / down / to top and persists position', () => {
+    const world = fresh({ mode: 'pinyin' });
+    world.engineState({ mode: 'pinyin', revision: 1, composing: 'ni', rawInput: 'ni',
+        candidates: [
+            { id: 'c1', text: '你' }, { id: 'c2', text: '妮' },
+            { id: 'c3', text: '尼' }, { id: 'c4', text: '拟' },
+        ], hasNextPage: false });
+    const bar = () => [...world.$('candidates').querySelectorAll('.candidate')]
+        .map(node => node.textContent).join(',');
+    const longPress = text => {
+        const cell = [...world.$('candidates').querySelectorAll('.candidate')]
+            .find(node => node.textContent === text);
+        assert(cell, `candidate ${text} visible`);
+        world.touchDown(cell);
+        world.clock.advance(400);
+        world.touchUp(cell);
+        return [...world.$('itemMenu').children].map(b => b.textContent);
+    };
+    const pick = label => {
+        const btn = [...world.$('itemMenu').children].find(b => b.textContent === label);
+        assert(btn, `menu has ${label}`);
+        world.tap(btn);
+    };
+    equal(bar(), '你,妮,尼,拟', 'engine order initially');
+    equal(longPress('尼').join(','), '上移一位,下移一位,置顶,禁用自造词',
+        'move entries appear before disable in the long-press menu');
+    pick('上移一位');
+    equal(bar(), '你,尼,妮,拟', 'up one swaps with previous');
+    equal(JSON.stringify(world.native.of('setCandidatePosition').slice(-1)[0].args),
+        JSON.stringify(['pinyin|ni|尼', 1, 'tok-1']),
+        'native records 0-based target by mode|code|text');
+
+    longPress('拟');
+    pick('置顶');
+    equal(bar(), '拟,尼,你,妮', 'pin to top moves the word to slot 1; earlier moves stay pinned');
+    equal(world.native.of('setCandidatePosition').slice(-1)[0].args[1], 0,
+        'top target is 0');
+
+    longPress('你');
+    pick('下移一位');
+    equal(bar(), '拟,尼,妮,你', 'down one swaps with next');
+
+    // hello 回推同一份位置表，重绘后顺序一致。
+    world.hello({ candidatePositions: {
+        'pinyin|ni|拟': 0, 'pinyin|ni|尼': 1, 'pinyin|ni|你': 3,
+    } });
+    equal(bar(), '拟,尼,妮,你', 'hello restores manual positions');
+    // 换码后互不干扰。
+    world.engineState({ mode: 'pinyin', revision: 2, composing: 'ni h', rawInput: 'nih',
+        candidates: [{ id: 'd1', text: '你好' }, { id: 'd2', text: '拟好' }], hasNextPage: false });
+    equal(bar(), '你好,拟好', 'positions are bound to the exact code');
 });
 
 test('old APKs without the disable bridge never open the candidate menu', () => {

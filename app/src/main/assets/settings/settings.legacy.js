@@ -965,6 +965,8 @@ const I18N = {
     "input.feel.pickOnceHint": "\u9009\u4E00\u4E2A\u8BCD\u540E\u7ACB\u5373\u4E0A\u5C4F\u3001\u4E22\u5F03\u5269\u4F59\u672A\u9009\u8F93\u5165\uFF0C\u5019\u9009\u8BCD\u4E0D\u518D\u51FA\u73B0\uFF1B\u4E00\u6B21\u53EA\u9009\u4E00\u4E2A\u8BCD\u3002\u9ED8\u8BA4\u5F00\u542F\uFF0C\u5173\u95ED\u5219\u7EC4\u8BCD\u53EF\u8FDE\u7EED\u9009\u8BCD\u3002",
     "input.feel.hideKeyHidden": "\u9690\u85CF\u952E\u76D8\u6536\u56DE\u6309\u94AE",
     "input.feel.hideKeyHiddenHint": "\u5F00\u542F\u540E\u9690\u85CF\u5C4F\u5E55\u952E\u76D8\u4E0A\u7684\u6536\u56DE\u6309\u94AE\uFF0C\u7528\u5B89\u5353\u7CFB\u7EDF\u8FD4\u56DE\u952E\u6536\u56DE\u952E\u76D8\uFF1B\u9ED8\u8BA4\u5F00\u542F\u3002",
+    "input.feel.closeFreq": "\u5173\u95ED\u8C03\u9891",
+    "input.feel.closeFreqHint": "\u5F00\u542F\u540E\u4E0D\u518D\u6839\u636E\u9009\u8BCD\u6B21\u6570\u81EA\u52A8\u8C03\u6574\u5019\u9009\u8BCD\u987A\u5E8F\uFF08\u542B\u7528\u6237\u8BCD\u5E93\u5B66\u4E60\u5347\u4F4D\u4E0E\u7B26\u53F7\u8BCD\u8BCD\u9891\u524D\u79FB\uFF09\uFF1B\u9700\u8981\u56FA\u5B9A\u4F4D\u7F6E\u53EF\u957F\u6309\u5019\u9009\u8BCD\u4E0A\u79FB/\u4E0B\u79FB/\u7F6E\u9876\u3002\u9ED8\u8BA4\u5F00\u542F\u3002",
     "input.feel.hideSide": "\u6536\u8D77\u952E\u4F4D\u7F6E",
     "input.feel.hideSideHint": "\u952E\u76D8\u6536\u8D77\u6309\u94AE\u653E\u5728\u5019\u9009\u6761\u5DE6\u4FA7\u8FD8\u662F\u53F3\u4FA7\uFF1B\u9ED8\u8BA4\u5DE6\u4FA7\u3002",
     "input.feel.hideSideLeft": "\u5DE6\u4FA7",
@@ -2190,6 +2192,8 @@ const I18N = {
     "input.feel.pickOnceHint": "After picking a word, commit it immediately and discard the remaining unselected input; candidates no longer appear. One pick selects just one word. On by default; turn off for continuous multi-word selection.",
     "input.feel.hideKeyHidden": "Hide keyboard-dismiss key",
     "input.feel.hideKeyHiddenHint": "Turn on to hide the dismiss key and use the Android back key instead. On by default.",
+    "input.feel.closeFreq": "Disable frequency tuning",
+    "input.feel.closeFreqHint": "Turn on to stop automatic candidate reordering by usage (both user-dictionary learning and symbol frequency promotion). Long-press a candidate to move it up, down, or to the top manually. On by default.",
     "input.feel.hideSide": "Hide key position",
     "input.feel.hideSideHint": "Place the keyboard-dismiss button on the left or right of the candidate bar; left by default.",
     "input.feel.hideSideLeft": "Left",
@@ -3985,6 +3989,8 @@ function renderFeel(state) {
   if (pickOnce) pickOnce.checked = state.pickOnce !== false;
   const hideKeyHidden = $("hideKeyHidden");
   if (hideKeyHidden) hideKeyHidden.checked = state.hideKeyHidden !== false;
+  const closeFreq = $("closeFreq");
+  if (closeFreq) closeFreq.checked = state.closeFreq !== false;
   const hideSide = $("hideSide");
   if (hideSide) hideSide.value = state.hideSide === "right" ? "right" : "left";
   const pvBg = /* @__PURE__ */ __name((imgKey, srcKey) => state[srcKey] && state[srcKey] !== "none" && state[imgKey] ? `url("${state[imgKey].startsWith("https://feelime.local/keyboard/background/") ? state[imgKey] : "data:image/jpeg;base64," + state[imgKey]}")` : "none", "pvBg");
@@ -8311,6 +8317,7 @@ $("toastMs").addEventListener("change", (event) => call("setToastMs", parseInt(e
 $("deleteToast").addEventListener("change", (event) => call("setDeleteToast", event.target.checked));
 $("pickOnce").addEventListener("change", (event) => call("setPickOnce", event.target.checked));
 $("hideKeyHidden").addEventListener("change", (event) => call("setHideKeyHidden", event.target.checked));
+$("closeFreq").addEventListener("change", (event) => call("setCloseFreq", event.target.checked));
 $("hideSide").addEventListener("change", (event) => call("setHideSide", event.target.value));
 $("keycapFont").addEventListener("input", (event) => {
   $("keycapFontOut").textContent = `${parseInt(event.target.value, 10)}%`;

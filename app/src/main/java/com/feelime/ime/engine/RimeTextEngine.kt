@@ -2,6 +2,7 @@ package com.feelime.ime.engine
 
 import android.content.Context
 import com.feelime.ime.nativeengine.NativeSmoke
+import com.feelime.ime.readCloseFreq
 import java.io.File
 import org.json.JSONObject
 
@@ -516,6 +517,9 @@ class RimeTextEngine(
             // build/（直接用），maintenance 产物与运行时的 staging 优先解析
             // 共用这一个目录（issue #23 设备端编译的落点契约）。
             val staging = File(user, "build").apply { mkdirs() }
+            // 关闭调频（默认开）：在 rimeInitialize 之前把 enable_user_dict: false
+            // 注入 staging schema（custom.yaml 不跑 deploy 不会生效）。
+            RimeFreqTuning.apply(context, readCloseFreq(context))
             android.util.Log.i("FeelimeEngine", "rime global init: rimeInitialize shared=${dataRoot} user=${user.path} staging=${staging.path}")
             val startedAt = android.os.SystemClock.elapsedRealtime()
             if (!NativeSmoke.rimeInitialize(File(dataRoot, "rime").path, user.path, staging.path)) {
@@ -538,6 +542,9 @@ class RimeTextEngine(
             NativeSmoke.rimeFinalize()
             globallyInitialized = false
             engineEpoch += 1
+            // BaseDictInstaller / 模糊音 / 外挂键盘可能在两次重载之间生成新
+            // schema，重载前重跑一次注入，保证新 schema 同样不记录词频。
+            RimeFreqTuning.apply(context, readCloseFreq(context))
             ensureGlobalInit(context)
         }
     }

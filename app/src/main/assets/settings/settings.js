@@ -832,6 +832,8 @@ const I18N = {
         "input.feel.pickOnceHint": "选一个词后立即上屏、丢弃剩余未选输入，候选词不再出现；一次只选一个词。默认开启，关闭则组词可连续选词。",
         "input.feel.hideKeyHidden": "隐藏键盘收回按钮",
         "input.feel.hideKeyHiddenHint": "开启后隐藏屏幕键盘上的收回按钮，用安卓系统返回键收回键盘；默认开启。",
+        "input.feel.closeFreq": "关闭调频",
+        "input.feel.closeFreqHint": "开启后不再根据选词次数自动调整候选词顺序（含用户词库学习升位与符号词词频前移）；需要固定位置可长按候选词上移/下移/置顶。默认开启。",
         "input.feel.hideSide": "收起键位置",
         "input.feel.hideSideHint": "键盘收起按钮放在候选条左侧还是右侧；默认左侧。",
         "input.feel.hideSideLeft": "左侧",
@@ -2056,6 +2058,8 @@ const I18N = {
         "input.feel.pickOnceHint": "After picking a word, commit it immediately and discard the remaining unselected input; candidates no longer appear. One pick selects just one word. On by default; turn off for continuous multi-word selection.",
         "input.feel.hideKeyHidden": "Hide keyboard-dismiss key",
         "input.feel.hideKeyHiddenHint": "Turn on to hide the dismiss key and use the Android back key instead. On by default.",
+        "input.feel.closeFreq": "Disable frequency tuning",
+        "input.feel.closeFreqHint": "Turn on to stop automatic candidate reordering by usage (both user-dictionary learning and symbol frequency promotion). Long-press a candidate to move it up, down, or to the top manually. On by default.",
         "input.feel.hideSide": "Hide key position",
         "input.feel.hideSideHint": "Place the keyboard-dismiss button on the left or right of the candidate bar; left by default.",
         "input.feel.hideSideLeft": "Left",
@@ -4020,6 +4024,9 @@ function renderFeel(state) {
     // 隐藏键盘收回按钮：默认开，state 未下发时也按开回显（与 native 默认对齐）。
     const hideKeyHidden = $("hideKeyHidden");
     if (hideKeyHidden) hideKeyHidden.checked = state.hideKeyHidden !== false;
+    // 关闭调频：默认开，state 未下发时也按开回显（与 native 默认对齐）。
+    const closeFreq = $("closeFreq");
+    if (closeFreq) closeFreq.checked = state.closeFreq !== false;
     const hideSide = $("hideSide");
     if (hideSide) hideSide.value = state.hideSide === "right" ? "right" : "left";
     const pvBg = (imgKey, srcKey) => (state[srcKey] && state[srcKey] !== "none" && state[imgKey])
@@ -8406,6 +8413,7 @@ $("toastMs").addEventListener("change", event => call("setToastMs", parseInt(eve
 $("deleteToast").addEventListener("change", event => call("setDeleteToast", event.target.checked));
 $("pickOnce").addEventListener("change", event => call("setPickOnce", event.target.checked));
 $("hideKeyHidden").addEventListener("change", event => call("setHideKeyHidden", event.target.checked));
+$("closeFreq").addEventListener("change", event => call("setCloseFreq", event.target.checked));
 $("hideSide").addEventListener("change", event => call("setHideSide", event.target.value));
 // #70 键帽字号：交互口径同候选字号（拖动实时读数，松手落盘）。
 $("keycapFont").addEventListener("input", event => {

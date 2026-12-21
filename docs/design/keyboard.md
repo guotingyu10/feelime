@@ -949,6 +949,35 @@ tile 点按 no-op（typeof 守卫），绝不画假状态。二级内容（快�
   下发。组合中、手写让位态仍沿用原有隐藏规则，开关只叠加一个「强制隐藏」
   条件，不改候选条高度与 DOM 锚点。
 
+### 7.8 关闭调频与长按手动调位
+
+- **关闭调频（默认开＝默认不自动调频）**：设置→输入→体验「关闭调频」，
+  pref `feelime_keyboard.close_freq`（默认 true），hello 字段 `closeFreq`，
+  `setCloseFreq` / `setQuickPref("closeFreq")` 即时生效。开启时两层同时压制：
+  ① 原生 `RimeFreqTuning` 在 `rimeInitialize` / `reloadGlobal` 前，把所有
+  已部署 schema 的 `translator`、`custom_phrase`、`reverse_lookup` 三段都
+  强制设为 `enable_user_dict: false`，直接注入运行时 staging-first 优先解析
+  的 `<user>/build/<schema>.schema.yaml`（带 `# feelime:close_freq` 标记，
+  原始 staging 文件先备份以便关开关时逐字节恢复），并同步写
+  `<user>/<schema>.custom.yaml` 作为日后 deploy 的补丁兜底。librime 构造
+  translator 时 `user_dict_` 为 NULL，因此既不读历史词频也不写 userdb，
+  从根源禁止所有自动记录；`reloadGlobal` 每次都重跑注入，覆盖新生成的
+  模糊音/外挂键盘 schema。设置页/快捷设置切换后走
+  `ACTION_CLOSE_FREQ_CHANGED` 广播 → `reloadGlobal` + `recreateEngineSession`。
+  历史教训：只写 `<schema>.custom.yaml` 无效——预编译 table/prism 齐备时
+  `rime_initialize` 0ms 直接返回不跑 deployer，补丁永不应用，userdb 照常
+  随选词增长。② 键盘侧 `accumulateCandidates` 强制把 `symbolFreqSort`
+  置无效，符号词使用计数不再前移。
+- **长按手动调位**：长按候选词菜单提供「上移一位 / 下移一位 / 置顶」，
+  与「禁用自造词」并列；只在有组词码时显示（联想态无码不提供）。按
+  `englishOrderedPool` 当前显示序求目标 0 基位次，local 立即重绘并经
+  `ImeBridge.setCandidatePosition(key, position, token)` 落盘；key 为
+  `<mode>|<rawInput归一化>|<词面>`，pref `feelime_keyboard.candidate_positions`
+  （JSON 对象），hello 字段 `candidatePositions`。
+- 位次在 `englishOrderedPool` 的**最终显示序层**应用（`applyCandidateMoves`），
+  覆盖引擎序和英文插队，候选条、展开层、空格确认共用同一视图；多条移动按
+  目标位次升序抽插，多次点按可累积。关闭调频不影响手动调位。
+
 ## 8. 键盘热更新与包安全
 
 键盘前端（HTML/CSS/JS/VERSION）可以独立于 APK 更新。安全模型：包必须

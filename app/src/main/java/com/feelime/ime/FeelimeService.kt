@@ -642,6 +642,30 @@ class FeelimeService : InputMethodService(), AsrEngine.Listener, InkEngineListen
         }
     }
 
+    /** 关闭调频开关切换：更新 librime 的 enable_user_dict 补丁并整引擎
+     *  重载（session 级重建不重读 custom.yaml）。编译期间跳过，交由
+     *  baseDictChanged 广播带新配置一起重载。 */
+    private val closeFreqReceiver = object : android.content.BroadcastReceiver() {
+        override fun onReceive(context: android.content.Context?, intent: android.content.Intent?) {
+            if (intent?.action != ACTION_CLOSE_FREQ_CHANGED) return
+            if (com.feelime.ime.engine.BaseDictInstaller.isBuilding()) {
+                android.util.Log.w("FeelimeBridge", "closeFreq during base-dict build, skip reload")
+                return
+            }
+            onMain {
+                com.feelime.ime.engine.RimeFreqTuning.apply(
+                    applicationContext,
+                    readCloseFreq(applicationContext),
+                )
+                runCatching {
+                    com.feelime.ime.engine.RimeTextEngine.reloadGlobal(applicationContext)
+                }
+                coordinator.recreateEngineSession { }
+                pushBridgeHello()
+            }
+        }
+    }
+
     /** 基底词库换装/恢复（issue #23）：maintenance 产物已落 rime-user/build
      *  （或已删除），整引擎重载让 librime 按新目录状态重新解析词典。
      *  P1-4：编译进行中（isBuilding）时严禁 reloadGlobal——finalize 内部
@@ -1049,6 +1073,11 @@ class FeelimeService : InputMethodService(), AsrEngine.Listener, InkEngineListen
         registerReceiver(
             customPhrasesReceiver,
             android.content.IntentFilter(ACTION_CUSTOM_PHRASES_CHANGED),
+            androidx.core.content.ContextCompat.RECEIVER_NOT_EXPORTED,
+        )
+        registerReceiver(
+            closeFreqReceiver,
+            android.content.IntentFilter(ACTION_CLOSE_FREQ_CHANGED),
             androidx.core.content.ContextCompat.RECEIVER_NOT_EXPORTED,
         )
         registerReceiver(
@@ -2107,6 +2136,7 @@ class FeelimeService : InputMethodService(), AsrEngine.Listener, InkEngineListen
         unregisterReceiver(dpSchemeReceiver)
         unregisterReceiver(fuzzyPinyinReceiver)
         unregisterReceiver(customPhrasesReceiver)
+        unregisterReceiver(closeFreqReceiver)
         unregisterReceiver(baseDictReceiver)
         unregisterReceiver(keyboardPrefsReceiver)
         unregisterReceiver(voicePermissionReceiver)
@@ -3422,6 +3452,8 @@ class FeelimeService : InputMethodService(), AsrEngine.Listener, InkEngineListen
             .put("disabledCandidates", JSONArray().apply {
                 readDisabledCandidates(this@FeelimeService).forEach { put(it) }
             })
+            .put("closeFreq", readCloseFreq(this))
+            .put("candidatePositions", readCandidatePositions(this))
             // #39 横屏三级页三项 + 挖孔安全区实测值（css px，竖屏恒 0）。
             // safeSide 只有横屏需要（SHORT_EDGES 铺进挖孔区后键区让位用），
             // 与安全区开关分开下发：开关管要不要让，insets 管让多少。
@@ -4734,6 +4766,11 @@ class FeelimeService : InputMethodService(), AsrEngine.Listener, InkEngineListen
                     keyboardPrefs.edit().putBoolean(PREF_HIDE_KEY_HIDDEN, value == "1" || value == "true").commit()
                     ACTION_KEYBOARD_PREFS_CHANGED
                 }
+                "closeFreq" -> {
+                    keyboardPrefs.edit().putBoolean(PREF_CLOSE_FREQ, value == "1" || value == "true").commit()
+                    sendBroadcast(Intent(ACTION_CLOSE_FREQ_CHANGED).setPackage(packageName))
+                    ACTION_KEYBOARD_PREFS_CHANGED
+                }
                 "cnEnComposingGuard" -> {
                     // #89 键盘页内嵌快捷设置同源（setQuickPref 布尔只认 1/0）
                     keyboardPrefs.edit().putBoolean(PREF_CN_EN_COMPOSING_GUARD, value == "1" || value == "true").commit()
@@ -5875,6 +5912,27 @@ class FeelimeService : InputMethodService(), AsrEngine.Listener, InkEngineListen
             }
             sendBroadcast(Intent(ACTION_KEYBOARD_PREFS_CHANGED).setPackage(packageName))
         }
+
+        /** 长按候选词上移/下移/置顶：按 "<mode>|<code>|<text>" 记 0 基位次。 */
+        @JavascriptInterface
+        fun setCandidatePosition(key: String, position: Int, token: String) =
+            guarded(token, limited = false) {
+                if (key.isEmpty() || key.length > 160 || position !in 0..49) {
+                    rejectedCalls += 1
+                    return@guarded
+                }
+                val positions = readCandidatePositions(this@FeelimeService)
+                if (positions.length() >= 1000 && !positions.has(key)) {
+                    rejectedCalls += 1
+                    return@guarded
+                }
+                positions.put(key, position)
+                if (!writeCandidatePositions(this@FeelimeService, positions)) {
+                    rejectedCalls += 1
+                    return@guarded
+                }
+                sendBroadcast(Intent(ACTION_KEYBOARD_PREFS_CHANGED).setPackage(packageName))
+            }
 
         @JavascriptInterface
         fun getClipboard(token: String) = guarded(token, limited = false) {

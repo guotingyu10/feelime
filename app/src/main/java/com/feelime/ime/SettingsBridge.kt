@@ -237,6 +237,15 @@ const val PREF_HIDE_KEY_HIDDEN = "hide_key_hidden"
 const val PREF_DISABLED_CANDIDATES = "disabled_candidates"
 private const val MAX_DISABLED_CANDIDATES = 500
 private const val MAX_DISABLED_WORD_CHARS = 64
+/** 关闭调频（默认开）：开启后同时禁止用户词库选词学习升位与符号词
+ *  使用次数前移，候选顺序保持静态；手动调位不受影响。 */
+const val PREF_CLOSE_FREQ = "close_freq"
+/** 长按移动候选位置的映射（JSON 对象）：key 为 "<mode>|<code>|<text>"，
+ *  value 为 0 基目标位次；随 feelime_keyboard 一起备份/恢复。 */
+const val PREF_CANDIDATE_POSITIONS = "candidate_positions"
+private const val MAX_CANDIDATE_POSITIONS = 1000
+/** 设置页改动「关闭调频」后通知 IME 重载 librime 补丁。 */
+const val ACTION_CLOSE_FREQ_CHANGED = "com.feelime.ime.ACTION_CLOSE_FREQ_CHANGED"
 const val PREF_KEY_SHADOW = "key_shadow"
 const val PREF_PINYIN_LOWERCASE = "pinyin_lowercase"
 
@@ -419,6 +428,35 @@ fun readHideSide(context: Context): String {
 fun readHideKeyHidden(context: Context): Boolean =
     context.getSharedPreferences(KEYBOARD_PREFS_FILE, Context.MODE_PRIVATE)
         .getBoolean(PREF_HIDE_KEY_HIDDEN, true)
+
+/** 关闭调频开关（默认开＝默认不自动调频）。 */
+fun readCloseFreq(context: Context): Boolean =
+    context.getSharedPreferences(KEYBOARD_PREFS_FILE, Context.MODE_PRIVATE)
+        .getBoolean(PREF_CLOSE_FREQ, true)
+
+/** 手动候选位置表真相源：坏值当空表。 */
+fun readCandidatePositions(context: Context): JSONObject {
+    val raw = context.getSharedPreferences(KEYBOARD_PREFS_FILE, Context.MODE_PRIVATE)
+        .getString(PREF_CANDIDATE_POSITIONS, null) ?: return JSONObject()
+    return try {
+        val parsed = JSONObject(raw)
+        val clean = JSONObject()
+        val keys = parsed.keys()
+        while (keys.hasNext()) {
+            val key = keys.next()
+            val value = parsed.optInt(key, -1)
+            if (key.length <= 160 && value in 0..49) clean.put(key, value)
+            if (clean.length() >= MAX_CANDIDATE_POSITIONS) break
+        }
+        clean
+    } catch (_: Exception) {
+        JSONObject()
+    }
+}
+
+fun writeCandidatePositions(context: Context, positions: JSONObject): Boolean =
+    context.getSharedPreferences(KEYBOARD_PREFS_FILE, Context.MODE_PRIVATE)
+        .edit().putString(PREF_CANDIDATE_POSITIONS, positions.toString()).commit()
 
 /** 禁词表真相源：存 pref 随 feelime_keyboard 一起备份/恢复；坏值当空表。 */
 fun readDisabledCandidates(context: Context): List<String> {
@@ -1182,6 +1220,8 @@ class SettingsBridge(
             .put("disabledCandidates", JSONArray().apply {
                 readDisabledCandidates(context).forEach { put(it) }
             })
+            .put("closeFreq", readCloseFreq(context))
+            .put("candidatePositions", readCandidatePositions(context))
             // 验收 2026-09-24：state push 漏 flickSwap，设置页回显恒 false，
             // 点开开关后 pushState 一到就弹回——「开了看不出开」。
             .put("flickSwap", readFlickSwap(context))
@@ -2479,6 +2519,33 @@ class SettingsBridge(
     fun setHideKeyHidden(on: Boolean, token: String) = guarded(token) {
         context.getSharedPreferences(KEYBOARD_PREFS_FILE, Context.MODE_PRIVATE)
             .edit().putBoolean(PREF_HIDE_KEY_HIDDEN, on).commit()
+        context.sendBroadcast(
+            Intent(ACTION_KEYBOARD_PREFS_CHANGED).setPackage(context.packageName),
+        )
+        pushState()
+    }
+
+    /** 关闭调频：默认开。设置页切换后除推送 hello 外发广播让 IME
+     *  更新 librime 的 enable_user_dict 补丁并重载会话。 */
+    @JavascriptInterface
+    fun setCloseFreq(on: Boolean, token: String) = guarded(token) {
+        context.getSharedPreferences(KEYBOARD_PREFS_FILE, Context.MODE_PRIVATE)
+            .edit().putBoolean(PREF_CLOSE_FREQ, on).commit()
+        context.sendBroadcast(Intent(ACTION_CLOSE_FREQ_CHANGED).setPackage(context.packageName))
+        context.sendBroadcast(
+            Intent(ACTION_KEYBOARD_PREFS_CHANGED).setPackage(context.packageName),
+        )
+        pushState()
+    }
+
+    /** 长按移动候选位置：key 为 "<mode>|<code>|<text>"，position 为 0 基目标位次。 */
+    @JavascriptInterface
+    fun setCandidatePosition(key: String, position: Int, token: String) = guarded(token) {
+        if (key.isEmpty() || key.length > 160 || position !in 0..49) return@guarded
+        val positions = readCandidatePositions(context)
+        if (positions.length() >= MAX_CANDIDATE_POSITIONS && !positions.has(key)) return@guarded
+        positions.put(key, position)
+        if (!writeCandidatePositions(context, positions)) return@guarded
         context.sendBroadcast(
             Intent(ACTION_KEYBOARD_PREFS_CHANGED).setPackage(context.packageName),
         )

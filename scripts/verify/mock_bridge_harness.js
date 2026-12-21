@@ -1112,6 +1112,9 @@ class MockNative {
     disableCandidate(word, token) {
         this._record('disableCandidate', [word, token]);
     }
+    setCandidatePosition(key, position, token) {
+        this._record('setCandidatePosition', [key, position, token]);
+    }
     of(method) {
         return this.calls.filter(c => c.method === method);
     }
@@ -1333,6 +1336,10 @@ class KeyboardWorld {
                 hideKeyHidden: true,
                 // 禁词表（与 SettingsBridge.readDisabledCandidates 的空表默认对齐）。
                 disabledCandidates: [],
+                // 关闭调频（与 SettingsBridge.readCloseFreq 的 true 默认对齐）。
+                closeFreq: true,
+                // 长按手动候选位置表（与 SettingsBridge.readCandidatePositions 的空表默认对齐）。
+                candidatePositions: {},
                 orientation: 'portrait',
                 engineDataReady: { pinyin: true, 'double-pinyin': true, japanese: true, french: true, russian: true },
             },

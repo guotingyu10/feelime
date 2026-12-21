@@ -248,6 +248,8 @@ class MockSettingsNative {
     setPickOnce(...a) { this._rec('setPickOnce', a); }
     setHideSide(...a) { this._rec('setHideSide', a); }
     setHideKeyHidden(...a) { this._rec('setHideKeyHidden', a); }
+    setCloseFreq(...a) { this._rec('setCloseFreq', a); }
+    setCandidatePosition(...a) { this._rec('setCandidatePosition', a); }
     setBottomSymSplit(...a) { this._rec('setBottomSymSplit', a); }
     saveUserWords(...a) { this._rec('saveUserWords', a); }
     setFlickSwap(...a) { this._rec('setFlickSwap', a); }
@@ -3309,6 +3311,18 @@ test('appearance page reflects state and commits themeMode / keyOpacity with the
         .handler({ target: { checked: true } });
     equal(world.lastCall('setHideKeyHidden').args, [true, world.token],
         'hide-key-hidden commit + token');
+
+    // 关闭调频开关：默认开、回显、拨动即过桥
+    const closeFreqToggle = world.$('closeFreq');
+    assert(closeFreqToggle, 'close-freq switch exists');
+    world.push({ ...BASE_STATE });
+    equal(closeFreqToggle.checked, true, 'close-freq defaults on');
+    world.push({ ...BASE_STATE, closeFreq: false });
+    equal(closeFreqToggle.checked, false, 'close-freq follows state');
+    closeFreqToggle.listeners.find(l => l.type === 'change')
+        .handler({ target: { checked: true } });
+    equal(world.lastCall('setCloseFreq').args, [true, world.token],
+        'close-freq commit + token');
 
     // #89 组词防误触开关：默认关、回显、拨动即过桥
     const guardToggle = world.$('cnEnComposingGuard');

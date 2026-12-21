@@ -148,7 +148,7 @@ object EngineDataStore {
         return root
     }
 
-    private fun readyRoot(context: Context): File? {
+    fun readyRoot(context: Context): File? {
         // the CURRENT APK manifest hash is the only pointer. Never
         // select by directory-name ordering — an older version whose hash
         // sorts later would win forever and report a permanent mismatch.

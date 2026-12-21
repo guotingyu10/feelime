@@ -432,6 +432,10 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
         "置顶": "Pin to top",
         "编辑": "Edit",
         "禁用自造词": "Disable learned word",
+        "上移一位": "Move up one",
+        "下移一位": "Move down one",
+        "已在首位": "Already first",
+        "已在末位": "Already last",
         "该候选需升级 APK 后禁用": "Update the app to disable this word.",
         "禁用候选词「{0}」？（禁用后不再出现在候选列表）": "Disable “{0}”? It will no longer appear in candidates.",
         "已禁用候选词「{0}」": "Disabled “{0}”.",
@@ -531,7 +535,7 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
         });
     }
 
-    const KEYBOARD_VERSION = '3.76.34';
+    const KEYBOARD_VERSION = '3.76.35';
     const isShortCode = text => /^[0-9]{1,6}$/.test(text);
     const PAIR_OPEN_SYMBOLS = new Set(['(', '（', '[', '【', '{', '《', '「', '『']);
     // #39-12 收口：整屏级互斥视图注册表（单一事实源）。统计浮层、
@@ -1992,6 +1996,12 @@ const TOOLBAR_DEFAULT = { left: ['ctrl', 'ime'], right: ['clipboard', 'favorites
             // 禁词表（pref 持久化，hello 下发）：禁用的词在所有候选通道
             // 都不再出现。按词面过滤，固定词库词同样可禁。
             this.disabledCandidates = new Set();
+            // 关闭调频（默认开）：开启后压制符号词使用计数前移，原生侧
+            // 同步禁用 librime 用户词库学习升位；手动调位不受影响。
+            this.closeFreq = true;
+            // 长按移动候选位置（pref 持久化，hello 下发）：
+            // key = "<mode>|<code>|<text>"，value = 0 基目标位次。
+            this.candidatePositions = {};
             // 色彩模式（auto/light/dark）：真相源是 native pref theme_mode，
             // hello 下发、tile 循环上报。AGENTS.md「设置不走 localStorage」。
             this.themeMode = 'auto';
@@ -12065,6 +12075,13 @@ const TOOLBAR_DEFAULT = { left: ['ctrl', 'ime'], right: ['clipboard', 'favorites
             this.renderCandidates(this.lastEngineState || {});
         }
 
+        /** 手动候选位置表变化（长按上移/下移/置顶、hello 回推）后重绘。
+         *  顺序由 englishOrderedPool 统一裁决，条与展开层共用。 */
+        applyCandidatePositions() {
+            if (this.expanded) this.renderExpanded();
+            this.renderCandidates(this.lastEngineState || {});
+        }
+
         /** Merge one engine state's candidates into the strip (dedupe by id). */
         accumulateCandidates(state) {
             const known = new Set(this.expandCandidates.map(candidate => candidate.id));
@@ -12130,7 +12147,9 @@ const TOOLBAR_DEFAULT = { left: ['ctrl', 'ime'], right: ['clipboard', 'favorites
             // （保持引擎序，也不落「未指定符号默认钉 3」——那是符号词
             // 的折中，不外溢到普通词）。
             const ranks = this.symbolRanks || {};
-            const freqOn = this.symbolFreqSort === true;
+            // 关闭调频（默认开）时强制压制符号词使用计数前移；
+            // 关闭本开关且单独开了「基于词频排序」才恢复。
+            const freqOn = !this.closeFreq && this.symbolFreqSort === true;
             const rankAllTexts = this.rankAllTexts || new Set();
             const symbolic = rawEngine.filter(candidate =>
                 isSymbolicText(candidate.text) ||
@@ -13085,6 +13104,40 @@ const TOOLBAR_DEFAULT = { left: ['ctrl', 'ime'], right: ['clipboard', 'favorites
          *  能否切成全拼音节（双拼 ui=shi 在全拼音节表下误判无冲突，
          *  英文占了第一位；各双拼方案映射不同，音节表预判永远追不平，
          *  引擎真值天然适配全拼/双拼/模糊音/自造词）。 */
+        /** 当前组词码：长按移动的位次按「模式 + 原始输入码」绑定，
+         *  换码后互不干扰。返回空串表示没有组词码（如联想态）。 */
+        candidateMoveCode() {
+            const raw = (this.lastRawInput || '').replace(/ /g, '').toLowerCase();
+            return raw ? `${this.mode}|${raw}` : '';
+        }
+
+        /** 在最终显示序层应用长按手动调位（覆盖引擎序与英文插队）。
+         *  多条移动按目标位次升序依次抽插，保证多次「上移/下移」可累积。 */
+        applyCandidateMoves(list) {
+            const map = this.candidatePositions;
+            if (!map || !Array.isArray(list)) return list;
+            const prefix = this.candidateMoveCode();
+            if (!prefix) return list;
+            const prefixKey = prefix + '|';
+            const moves = [];
+            Object.keys(map).forEach(key => {
+                if (!key.startsWith(prefixKey)) return;
+                const pos = Number(map[key]);
+                if (Number.isInteger(pos) && pos >= 0) {
+                    moves.push({ text: key.slice(prefixKey.length), pos });
+                }
+            });
+            if (!moves.length) return list;
+            const out = list.slice();
+            moves.sort((a, b) => a.pos - b.pos).forEach(({ text, pos }) => {
+                const from = out.findIndex(c => c && c.text === text);
+                if (from < 0) return;
+                const [item] = out.splice(from, 1);
+                out.splice(Math.min(pos, out.length), 0, item);
+            });
+            return out;
+        }
+
         englishOrderedPool(pool) {
             // #81 显式 rank 的钉位符号是显示序的最高优先级：先抽出（不参
             // 与英文插队），其余按既有规则重排（英文插 target 位），最后
@@ -13112,7 +13165,7 @@ const TOOLBAR_DEFAULT = { left: ['ctrl', 'ime'], right: ['clipboard', 'favorites
             (Array.isArray(pool) ? pool : []).forEach(item =>
                 (pinOf(item) ? pinned : plain).push(item));
             const merged = this.englishOrderedPoolInner(plain);
-            if (!pinned.length) return merged;
+            if (!pinned.length) return this.applyCandidateMoves(merged);
             pinned
                 .slice()
                 .sort((a, b) => pinOf(a) - pinOf(b))
@@ -13120,7 +13173,7 @@ const TOOLBAR_DEFAULT = { left: ['ctrl', 'ime'], right: ['clipboard', 'favorites
                     const at = Math.min(pinOf(item) - 1, merged.length);
                     merged.splice(at, 0, item);
                 });
-            return merged;
+            return this.applyCandidateMoves(merged);
         }
 
         englishOrderedPoolInner(pool) {
@@ -14468,6 +14521,31 @@ const TOOLBAR_DEFAULT = { left: ['ctrl', 'ime'], right: ['clipboard', 'favorites
             });
         }
 
+        /** 长按候选词调整位置：上移 / 下移 / 置顶，按组词码持久化。
+         *  位置在 englishOrderedPool 显示序层生效，条与展开层共用。 */
+        moveCandidatePosition(candidate, way) {
+            const code = this.candidateMoveCode();
+            const text = String(candidate.text || '');
+            if (!code || !text) return;
+            const ordered = this.englishOrderedPool(this.expandCandidates || []);
+            const idx = ordered.findIndex(c => c && c.text === text);
+            if (idx < 0) return;
+            let target = idx;
+            if (way === 'top') target = 0;
+            else if (way === 'up') target = Math.max(0, idx - 1);
+            else if (way === 'down') target = Math.min(ordered.length - 1, idx + 1);
+            if (target === idx) {
+                this.showToast(way === 'down' ? t("已在末位") : t("已在首位"));
+                return;
+            }
+            const key = `${code}|${text}`;
+            this.candidatePositions = { ...(this.candidatePositions || {}), [key]: target };
+            this.applyCandidatePositions();
+            if (typeof Native.setCandidatePosition === 'function') {
+                this.call(() => Native.setCandidatePosition(key, target, this.token));
+            }
+        }
+
         /** 禁用任意候选：词面写进禁词表即可，固定词库词同样可禁。
          * 旧壳没有 disableCandidate 桥时干脆不弹菜单（feature-detect）。 */
         openCandidateMenu(candidate, anchor) {
@@ -14486,6 +14564,12 @@ const TOOLBAR_DEFAULT = { left: ['ctrl', 'ime'], right: ['clipboard', 'favorites
                 });
                 menu.append(button);
             };
+            // 有组词码时才提供手动调位；联想态没有固定码。
+            if (this.candidateMoveCode() && String(candidate.text || '')) {
+                build(t("上移一位"), '', () => this.moveCandidatePosition(candidate, 'up'));
+                build(t("下移一位"), '', () => this.moveCandidatePosition(candidate, 'down'));
+                build(t("置顶"), '', () => this.moveCandidatePosition(candidate, 'top'));
+            }
             build(t("禁用自造词"), 'danger', () => this.confirmDisableCandidate(candidate));
             menu.classList.add('open');
             // The bar sits at the TOP of the keyboard: the menu must open
@@ -14902,6 +14986,17 @@ const TOOLBAR_DEFAULT = { left: ['ctrl', 'ime'], right: ['clipboard', 'favorites
                 this.disabledCandidates = new Set(
                     payload.disabledCandidates.filter(word => typeof word === 'string' && word));
                 this.applyDisabledCandidates();
+            }
+            // 关闭调频（默认开）：旧 APK 不带字段时维持默认开。
+            if (typeof payload.closeFreq === 'boolean') this.closeFreq = payload.closeFreq;
+            // 手动候选位置表（pref 持久化）：旧 APK 不带字段时维持空表。
+            if (payload.candidatePositions && typeof payload.candidatePositions === 'object') {
+                // 只在表真的变化时重绘：hello 每次都推，空表不该把
+                // 手写/工具态的空候选条提前刷成方向键。
+                const changed = JSON.stringify(this.candidatePositions) !==
+                    JSON.stringify(payload.candidatePositions);
+                this.candidatePositions = payload.candidatePositions;
+                if (changed) this.applyCandidatePositions();
             }
             this.applyOneHand();
             this.applyBackground();
@@ -16196,6 +16291,8 @@ const TOOLBAR_DEFAULT = { left: ['ctrl', 'ime'], right: ['clipboard', 'favorites
             // 候选条空态方向键工具与收起键落点（自动化断言用）。
             hideSide: keyboard.hideSide,
             hideKeyHidden: keyboard.hideKeyHidden,
+            closeFreq: keyboard.closeFreq,
+            candidateMoveCode: keyboard.candidateMoveCode(),
             candidateCursorSelecting: keyboard.candidateCursorSelecting,
             cursorTools: document.querySelectorAll('#candidates [data-cursor-key]').length,
             // #45 万象 / 键功能引导开关。

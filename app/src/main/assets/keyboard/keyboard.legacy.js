@@ -774,6 +774,10 @@ var __name = (target, value) => __defProp(target, "name", { value, configurable:
     "\u7F6E\u9876": "Pin to top",
     "\u7F16\u8F91": "Edit",
     "\u7981\u7528\u81EA\u9020\u8BCD": "Disable learned word",
+    "\u4E0A\u79FB\u4E00\u4F4D": "Move up one",
+    "\u4E0B\u79FB\u4E00\u4F4D": "Move down one",
+    "\u5DF2\u5728\u9996\u4F4D": "Already first",
+    "\u5DF2\u5728\u672B\u4F4D": "Already last",
     "\u8BE5\u5019\u9009\u9700\u5347\u7EA7 APK \u540E\u7981\u7528": "Update the app to disable this word.",
     "\u7981\u7528\u5019\u9009\u8BCD\u300C{0}\u300D\uFF1F\uFF08\u7981\u7528\u540E\u4E0D\u518D\u51FA\u73B0\u5728\u5019\u9009\u5217\u8868\uFF09": "Disable \u201C{0}\u201D? It will no longer appear in candidates.",
     "\u5DF2\u7981\u7528\u5019\u9009\u8BCD\u300C{0}\u300D": "Disabled \u201C{0}\u201D.",
@@ -873,7 +877,7 @@ var __name = (target, value) => __defProp(target, "name", { value, configurable:
     });
   }
   __name(translateStaticUi, "translateStaticUi");
-  const KEYBOARD_VERSION = "3.76.34";
+  const KEYBOARD_VERSION = "3.76.35";
   const isShortCode = /* @__PURE__ */ __name((text) => /^[0-9]{1,6}$/.test(text), "isShortCode");
   const PAIR_OPEN_SYMBOLS = /* @__PURE__ */ new Set(["(", "\uFF08", "[", "\u3010", "{", "\u300A", "\u300C", "\u300E"]);
   const EXCLUSIVE_VIEWS = {
@@ -2343,6 +2347,8 @@ var __name = (target, value) => __defProp(target, "name", { value, configurable:
       this.hideSide = "left";
       this.hideKeyHidden = true;
       this.disabledCandidates = /* @__PURE__ */ new Set();
+      this.closeFreq = true;
+      this.candidatePositions = {};
       this.themeMode = "auto";
       this.toolbarLeft = TOOLBAR_DEFAULT.left.slice();
       this.toolbarRight = TOOLBAR_DEFAULT.right.slice();
@@ -10802,6 +10808,12 @@ var __name = (target, value) => __defProp(target, "name", { value, configurable:
       if (this.expanded) this.renderExpanded();
       this.renderCandidates(this.lastEngineState || {});
     }
+    /** 手动候选位置表变化（长按上移/下移/置顶、hello 回推）后重绘。
+     *  顺序由 englishOrderedPool 统一裁决，条与展开层共用。 */
+    applyCandidatePositions() {
+      if (this.expanded) this.renderExpanded();
+      this.renderCandidates(this.lastEngineState || {});
+    }
     /** Merge one engine state's candidates into the strip (dedupe by id). */
     accumulateCandidates(state) {
       const known = new Set(this.expandCandidates.map((candidate) => candidate.id));
@@ -10840,7 +10852,7 @@ var __name = (target, value) => __defProp(target, "name", { value, configurable:
     injectFavoriteCandidates() {
       const rawEngine = this.expandCandidates.filter((candidate) => !String(candidate.id).startsWith("fav:") && !String(candidate.id).startsWith("dyn:") && !String(candidate.id).startsWith("alt:"));
       const ranks = this.symbolRanks || {};
-      const freqOn = this.symbolFreqSort === true;
+      const freqOn = !this.closeFreq && this.symbolFreqSort === true;
       const rankAllTexts = this.rankAllTexts || /* @__PURE__ */ new Set();
       const symbolic = rawEngine.filter((candidate) => isSymbolicText(candidate.text) || rankAllTexts.has(candidate.text) && Number.isInteger(Number(ranks[candidate.text])) && Number(ranks[candidate.text]) >= 1 && Number(ranks[candidate.text]) <= 9);
       let engine = rawEngine;
@@ -11589,6 +11601,38 @@ var __name = (target, value) => __defProp(target, "name", { value, configurable:
      *  能否切成全拼音节（双拼 ui=shi 在全拼音节表下误判无冲突，
      *  英文占了第一位；各双拼方案映射不同，音节表预判永远追不平，
      *  引擎真值天然适配全拼/双拼/模糊音/自造词）。 */
+    /** 当前组词码：长按移动的位次按「模式 + 原始输入码」绑定，
+     *  换码后互不干扰。返回空串表示没有组词码（如联想态）。 */
+    candidateMoveCode() {
+      const raw = (this.lastRawInput || "").replace(/ /g, "").toLowerCase();
+      return raw ? `${this.mode}|${raw}` : "";
+    }
+    /** 在最终显示序层应用长按手动调位（覆盖引擎序与英文插队）。
+     *  多条移动按目标位次升序依次抽插，保证多次「上移/下移」可累积。 */
+    applyCandidateMoves(list) {
+      const map = this.candidatePositions;
+      if (!map || !Array.isArray(list)) return list;
+      const prefix = this.candidateMoveCode();
+      if (!prefix) return list;
+      const prefixKey = prefix + "|";
+      const moves = [];
+      Object.keys(map).forEach((key) => {
+        if (!key.startsWith(prefixKey)) return;
+        const pos = Number(map[key]);
+        if (Number.isInteger(pos) && pos >= 0) {
+          moves.push({ text: key.slice(prefixKey.length), pos });
+        }
+      });
+      if (!moves.length) return list;
+      const out = list.slice();
+      moves.sort((a, b) => a.pos - b.pos).forEach(({ text, pos }) => {
+        const from = out.findIndex((c) => c && c.text === text);
+        if (from < 0) return;
+        const [item] = out.splice(from, 1);
+        out.splice(Math.min(pos, out.length), 0, item);
+      });
+      return out;
+    }
     englishOrderedPool(pool) {
       const ranks = this.symbolRanks || {};
       const pinOf = /* @__PURE__ */ __name((item) => {
@@ -11599,12 +11643,12 @@ var __name = (target, value) => __defProp(target, "name", { value, configurable:
       const plain = [];
       (Array.isArray(pool) ? pool : []).forEach((item) => (pinOf(item) ? pinned : plain).push(item));
       const merged = this.englishOrderedPoolInner(plain);
-      if (!pinned.length) return merged;
+      if (!pinned.length) return this.applyCandidateMoves(merged);
       pinned.slice().sort((a, b) => pinOf(a) - pinOf(b)).forEach((item) => {
         const at = Math.min(pinOf(item) - 1, merged.length);
         merged.splice(at, 0, item);
       });
-      return merged;
+      return this.applyCandidateMoves(merged);
     }
     englishOrderedPoolInner(pool) {
       const pos = Number(this.englishPos);
@@ -12649,6 +12693,30 @@ var __name = (target, value) => __defProp(target, "name", { value, configurable:
         this.openCandidateMenu(candidate, button);
       });
     }
+    /** 长按候选词调整位置：上移 / 下移 / 置顶，按组词码持久化。
+     *  位置在 englishOrderedPool 显示序层生效，条与展开层共用。 */
+    moveCandidatePosition(candidate, way) {
+      const code = this.candidateMoveCode();
+      const text = String(candidate.text || "");
+      if (!code || !text) return;
+      const ordered = this.englishOrderedPool(this.expandCandidates || []);
+      const idx = ordered.findIndex((c) => c && c.text === text);
+      if (idx < 0) return;
+      let target = idx;
+      if (way === "top") target = 0;
+      else if (way === "up") target = Math.max(0, idx - 1);
+      else if (way === "down") target = Math.min(ordered.length - 1, idx + 1);
+      if (target === idx) {
+        this.showToast(way === "down" ? t("\u5DF2\u5728\u672B\u4F4D") : t("\u5DF2\u5728\u9996\u4F4D"));
+        return;
+      }
+      const key = `${code}|${text}`;
+      this.candidatePositions = { ...this.candidatePositions || {}, [key]: target };
+      this.applyCandidatePositions();
+      if (typeof Native.setCandidatePosition === "function") {
+        this.call(() => Native.setCandidatePosition(key, target, this.token));
+      }
+    }
     /** 禁用任意候选：词面写进禁词表即可，固定词库词同样可禁。
      * 旧壳没有 disableCandidate 桥时干脆不弹菜单（feature-detect）。 */
     openCandidateMenu(candidate, anchor) {
@@ -12667,6 +12735,11 @@ var __name = (target, value) => __defProp(target, "name", { value, configurable:
         });
         menu.append(button);
       }, "build");
+      if (this.candidateMoveCode() && String(candidate.text || "")) {
+        build(t("\u4E0A\u79FB\u4E00\u4F4D"), "", () => this.moveCandidatePosition(candidate, "up"));
+        build(t("\u4E0B\u79FB\u4E00\u4F4D"), "", () => this.moveCandidatePosition(candidate, "down"));
+        build(t("\u7F6E\u9876"), "", () => this.moveCandidatePosition(candidate, "top"));
+      }
       build(t("\u7981\u7528\u81EA\u9020\u8BCD"), "danger", () => this.confirmDisableCandidate(candidate));
       menu.classList.add("open");
       menu.style.left = "0";
@@ -13013,6 +13086,12 @@ var __name = (target, value) => __defProp(target, "name", { value, configurable:
           payload.disabledCandidates.filter((word) => typeof word === "string" && word)
         );
         this.applyDisabledCandidates();
+      }
+      if (typeof payload.closeFreq === "boolean") this.closeFreq = payload.closeFreq;
+      if (payload.candidatePositions && typeof payload.candidatePositions === "object") {
+        const changed = JSON.stringify(this.candidatePositions) !== JSON.stringify(payload.candidatePositions);
+        this.candidatePositions = payload.candidatePositions;
+        if (changed) this.applyCandidatePositions();
       }
       this.applyOneHand();
       this.applyBackground();
@@ -13971,6 +14050,8 @@ var __name = (target, value) => __defProp(target, "name", { value, configurable:
       // 候选条空态方向键工具与收起键落点（自动化断言用）。
       hideSide: keyboard.hideSide,
       hideKeyHidden: keyboard.hideKeyHidden,
+      closeFreq: keyboard.closeFreq,
+      candidateMoveCode: keyboard.candidateMoveCode(),
       candidateCursorSelecting: keyboard.candidateCursorSelecting,
       cursorTools: document.querySelectorAll("#candidates [data-cursor-key]").length,
       // #45 万象 / 键功能引导开关。
