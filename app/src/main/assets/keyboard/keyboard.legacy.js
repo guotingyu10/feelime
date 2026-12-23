@@ -877,7 +877,7 @@ var __name = (target, value) => __defProp(target, "name", { value, configurable:
     });
   }
   __name(translateStaticUi, "translateStaticUi");
-  const KEYBOARD_VERSION = "3.76.35";
+  const KEYBOARD_VERSION = "3.76.36";
   const isShortCode = /* @__PURE__ */ __name((text) => /^[0-9]{1,6}$/.test(text), "isShortCode");
   const PAIR_OPEN_SYMBOLS = /* @__PURE__ */ new Set(["(", "\uFF08", "[", "\u3010", "{", "\u300A", "\u300C", "\u300E"]);
   const EXCLUSIVE_VIEWS = {
@@ -11669,25 +11669,30 @@ var __name = (target, value) => __defProp(target, "name", { value, configurable:
       });
       return out;
     }
-    dismissClipboardSuggestion() {
+    /** 关闭剪贴板建议条。默认顺带重绘候选条：点 × 只是前端 DOM 事件，
+     *  原生不会推新状态，不重绘的话空态方向键工具（或真候选）回不到
+     *  #candidates。renderClipboardSuggestion 内部调用时传 repaint=false
+     *  （外层 renderCandidates 自己会继续渲染），避免重入。 */
+    dismissClipboardSuggestion(repaint = true) {
+      const had = !!this.clipSuggestion || !!document.getElementById("clipboardSuggestion");
       this.clipSuggestion = null;
       const button = document.getElementById("clipboardSuggestion");
-      if (!button) return;
-      button.remove();
+      if (button) button.remove();
       document.getElementById("clipboardHintBar").hidden = true;
       document.getElementById("candidateBar").classList.remove("clipboard-hint");
+      if (had && repaint) this.renderCandidates(this.lastEngineState || {});
     }
     renderClipboardSuggestion(state) {
       const item = this.clipSuggestion;
       const bar = document.getElementById("candidateBar");
       const hasCandidates = this.mode === "handwriting" ? this.inkBarActive || (this.inkCandidates || []).length : (this.expandCandidates || []).length;
       if (!item || !this.clipboardSuggestion || this.editorSensitive || state.composing || this.voiceState !== "idle" || hasCandidates || this.assocWords.length || this.t9SymBar || this.expanded || this.toolbarEdit || this.settingsInputFocus || bar.hidden || !document.getElementById("engineStatus").hidden || Object.keys(EXCLUSIVE_VIEWS).some((name) => this.exclusiveOpen(name))) {
-        this.dismissClipboardSuggestion();
+        this.dismissClipboardSuggestion(false);
         return;
       }
       const byId = typeof item.preview === "string" && typeof Native.pasteClipboardItem === "function";
       if (!byId && (typeof item.text !== "string" || [...item.text].length > this.clipboardPasteLimit)) {
-        this.dismissClipboardSuggestion();
+        this.dismissClipboardSuggestion(false);
         return;
       }
       const previous = document.getElementById("clipboardSuggestion");

@@ -535,7 +535,7 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
         });
     }
 
-    const KEYBOARD_VERSION = '3.76.35';
+    const KEYBOARD_VERSION = '3.76.36';
     const isShortCode = text => /^[0-9]{1,6}$/.test(text);
     const PAIR_OPEN_SYMBOLS = new Set(['(', '（', '[', '【', '{', '《', '「', '『']);
     // #39-12 收口：整屏级互斥视图注册表（单一事实源）。统计浮层、
@@ -13201,13 +13201,18 @@ const TOOLBAR_DEFAULT = { left: ['ctrl', 'ime'], right: ['clipboard', 'favorites
             return out;
         }
 
-        dismissClipboardSuggestion() {
+        /** 关闭剪贴板建议条。默认顺带重绘候选条：点 × 只是前端 DOM 事件，
+         *  原生不会推新状态，不重绘的话空态方向键工具（或真候选）回不到
+         *  #candidates。renderClipboardSuggestion 内部调用时传 repaint=false
+         *  （外层 renderCandidates 自己会继续渲染），避免重入。 */
+        dismissClipboardSuggestion(repaint = true) {
+            const had = !!this.clipSuggestion || !!document.getElementById('clipboardSuggestion');
             this.clipSuggestion = null;
             const button = document.getElementById('clipboardSuggestion');
-            if (!button) return;
-            button.remove();
+            if (button) button.remove();
             document.getElementById('clipboardHintBar').hidden = true;
             document.getElementById('candidateBar').classList.remove('clipboard-hint');
+            if (had && repaint) this.renderCandidates(this.lastEngineState || {});
         }
 
         renderClipboardSuggestion(state) {
@@ -13222,13 +13227,13 @@ const TOOLBAR_DEFAULT = { left: ['ctrl', 'ime'], right: ['clipboard', 'favorites
                 this.toolbarEdit || this.settingsInputFocus || bar.hidden ||
                 !document.getElementById('engineStatus').hidden ||
                 Object.keys(EXCLUSIVE_VIEWS).some(name => this.exclusiveOpen(name))) {
-                this.dismissClipboardSuggestion();
+                this.dismissClipboardSuggestion(false);
                 return;
             }
 
             const byId = typeof item.preview === 'string' && typeof Native.pasteClipboardItem === 'function';
             if (!byId && (typeof item.text !== 'string' || [...item.text].length > this.clipboardPasteLimit)) {
-                this.dismissClipboardSuggestion();
+                this.dismissClipboardSuggestion(false);
                 return;
             }
             const previous = document.getElementById('clipboardSuggestion');

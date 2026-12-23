@@ -934,7 +934,11 @@ tile 点按 no-op（typeof 守卫），绝不画假状态。二级内容（快�
   **Shift 固定在最左（原位置），四个方向键整体靠右**（CSS 给 `left` 键
   `margin-left:auto` 吃掉剩余空间），有候选词时整组让位，行高仍为 40px，
   **不增加键盘高度**。手写识别候选、T9 符号行、联想词、剪贴板提示等已有
-  互斥形态优先，不被方向键覆盖。
+  互斥形态优先，不被方向键覆盖。剪贴板提示条（`#clipboardHintBar`）占住
+  槽位时方向键让位；点 × 关闭仅是前端 DOM 事件、原生不会推新状态，因此
+  `dismissClipboardSuggestion()` 在真正清掉建议后必须重绘
+  `renderCandidates()` 让方向键（或真候选）立刻回到槽位；`renderClipboardSuggestion`
+  内部调用时传 `repaint=false` 避免重入。
 - 方向键复用编辑面板的 `sendCursorKey()`：普通态走 `Native.editorCursor`
   （与侧边条/终端同一通道，旧壳回落裸方向组合键）；Shift 是锁定 toggle，
   点亮后走 `SHIFT+Arrow`，与工具栏「选择」语义一致。

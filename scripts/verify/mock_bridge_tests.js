@@ -13049,6 +13049,8 @@ test('1.5 clipboard hint pastes full long Unicode text and does not reappear on 
     w.tap(w.$('clipboardHintClose'));
     assert(w.$('clipboardHintBar').hidden && !w.$('candidateBar').classList.contains('clipboard-hint'),
         'dismiss restores tools immediately');
+    equal(w.$('candidates').querySelectorAll('[data-cursor-key]').length, 5,
+        'closing clipboard hint restores cursor tools in the candidate slot');
     assert(w.native.of('pasteText').length === 0, 'dismiss does not paste');
     w.context.window.Feelime.onClipboard({items:[item],suggestion:item});
     w.tap(w.$('clipboardSuggestion'));
