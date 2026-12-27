@@ -858,7 +858,9 @@ var __name = (target, value) => __defProp(target, "name", { value, configurable:
     "\u5DF2\u6E05\u7A7A\u7B14\u8FF9": "Ink cleared",
     "\u624B\u5199\u6A21\u578B\u672A\u5C31\u7EEA": "Handwriting model not ready",
     "\u624B\u5199\u8BC6\u522B\u5931\u8D25": "Handwriting recognition failed",
-    "\u624B\u5199": "Handwriting"
+    "\u624B\u5199": "Handwriting",
+    "\u9690\u85CF\u5B57\u6BCD\u533A": "Hide letter keys",
+    "\u663E\u793A\u5B57\u6BCD\u533A": "Show letter keys"
   };
   function t(source, ...values) {
     const pattern = uiLocale === "en" ? UI_EN[source] || source : source;
@@ -877,7 +879,9 @@ var __name = (target, value) => __defProp(target, "name", { value, configurable:
     });
   }
   __name(translateStaticUi, "translateStaticUi");
-  const KEYBOARD_VERSION = "3.76.36";
+  const KEYBOARD_VERSION = "3.76.43";
+  const CURSOR_HOLD_DELAY_MS = 350;
+  const CURSOR_REPEAT_MS = 80;
   const isShortCode = /* @__PURE__ */ __name((text) => /^[0-9]{1,6}$/.test(text), "isShortCode");
   const PAIR_OPEN_SYMBOLS = /* @__PURE__ */ new Set(["(", "\uFF08", "[", "\u3010", "{", "\u300A", "\u300C", "\u300E"]);
   const EXCLUSIVE_VIEWS = {
@@ -2344,11 +2348,13 @@ var __name = (target, value) => __defProp(target, "name", { value, configurable:
       this.pickOnceDiscarding = false;
       this.pickOnceSuppressAssoc = false;
       this.candidateCursorSelecting = false;
+      this.cursorShiftWidth = 38;
       this.hideSide = "left";
       this.hideKeyHidden = true;
       this.disabledCandidates = /* @__PURE__ */ new Set();
       this.closeFreq = true;
       this.candidatePositions = {};
+      this.lettersVisible = true;
       this.themeMode = "auto";
       this.toolbarLeft = TOOLBAR_DEFAULT.left.slice();
       this.toolbarRight = TOOLBAR_DEFAULT.right.slice();
@@ -2535,11 +2541,13 @@ var __name = (target, value) => __defProp(target, "name", { value, configurable:
         this.reconcileTouchSnapshot(event);
         this.finishPopupTouch(event, false);
         for (const touch of event.changedTouches) this.pressById.delete(touch.identifier);
+        this.stopCursorHold();
         forgetPointers(event);
       }, { capture: true, passive: true });
       document.addEventListener("touchcancel", (event) => {
         this.reconcileTouchSnapshot(event);
         this.cancelTouchEvent(event);
+        this.stopCursorHold();
         forgetPointers(event);
       }, { capture: true, passive: true });
       document.addEventListener(
@@ -2642,19 +2650,14 @@ var __name = (target, value) => __defProp(target, "name", { value, configurable:
       document.querySelectorAll("#sideGrid .side-key").forEach((key) => {
         const dir = key.getAttribute("data-side-cursor");
         const action = key.getAttribute("data-side-action");
-        key.addEventListener("click", () => {
-          if (dir) {
-            this.call(() => {
-              if (typeof Native.editorCursor !== "function") return;
-              Native.editorCursor(dir, this.token);
-            });
-          } else if (action) {
-            this.call(() => {
-              if (typeof Native.editorAction !== "function") return;
-              Native.editorAction(action, this.token);
-            });
-          }
-        });
+        if (dir) {
+          this.bindCursorHold(key, () => this.sendCursorKey(dir));
+        } else if (action) {
+          key.addEventListener("click", () => this.call(() => {
+            if (typeof Native.editorAction !== "function") return;
+            Native.editorAction(action, this.token);
+          }));
+        }
       });
       document.getElementById("privatePaste").addEventListener("click", () => {
         if (!this.panelOpen || this.panelTab !== "clipboard" || this.editorSensitive || !this.hasPrivateClip || this.phraseCardOpen()) return;
@@ -3163,6 +3166,7 @@ var __name = (target, value) => __defProp(target, "name", { value, configurable:
       }
     }
     renderMode() {
+      this.ensureHandwritingLetters();
       const config = MODES[this.mode] || MODES.direct;
       this.shift = false;
       this.caps = false;
@@ -4154,7 +4158,7 @@ var __name = (target, value) => __defProp(target, "name", { value, configurable:
           if (mic) mic.hidden = true;
         }
         const hideBtn = document.getElementById("hide");
-        if (hideBtn) hideBtn.hidden = active;
+        if (hideBtn) hideBtn.hidden = active || this.hideKeyHidden;
       }
       return active;
     }
@@ -5275,6 +5279,7 @@ var __name = (target, value) => __defProp(target, "name", { value, configurable:
       if (this.finishTouchGesture) this.finishTouchGesture(event, true);
     }
     cancelTouches() {
+      this.stopCursorHold();
       if (this.directFace) this.directFace.cancel();
       this.traceTouch("cancel-all");
       if (this.directFace && typeof this.directFace.cancel === "function") {
@@ -8422,6 +8427,36 @@ var __name = (target, value) => __defProp(target, "name", { value, configurable:
       if (!el) return;
       el.hidden = this.hideKeyHidden || this.composing || this.mode === "handwriting" && !!this.inkBarActive;
     }
+    /** 字母键区显隐（长按菜单开关）：只切 body class，由 CSS 藏掉
+     *  键区除底行外的行；原生收到 pref 后把窗口收紧到候选条+底行。 */
+    applyShowLetters() {
+      document.body.classList.toggle("letters-hidden", !this.lettersVisible);
+      if (!this.lettersVisible && this.keyLayer && this.keyLayer !== "letters") {
+        this.showKeyLayer("letters");
+      }
+      this.applyHeight();
+    }
+    /** 隐藏字母区（紧凑 128dp 窗口，只留候选条 + 底行）与手写键面
+     *  互斥：手写板是整块弹性书写区，进手写必须恢复字母区显示，
+     *  否则布局溢出、底行连中英/模式菜单入口一起被裁出屏幕＝卡死。
+     *  切模式与 hello 下发两条路径都要过这道门。 */
+    ensureHandwritingLetters() {
+      if (this.mode !== "handwriting" || this.lettersVisible) return false;
+      this.lettersVisible = true;
+      this.applyShowLetters();
+      if (typeof Native.setQuickPref === "function") {
+        this.call(() => Native.setQuickPref("showLetters", "1", this.token));
+      }
+      return true;
+    }
+    /** 长按菜单「隐藏/显示字母区」：乐观切本地态并落盘，hello 回推对齐。 */
+    toggleLettersVisible() {
+      this.lettersVisible = !this.lettersVisible;
+      this.applyShowLetters();
+      if (typeof Native.setQuickPref === "function") {
+        this.call(() => Native.setQuickPref("showLetters", this.lettersVisible ? "1" : "0", this.token));
+      }
+    }
     applyOneHand() {
       const level = Number(this.oneHand) || 0;
       if (level === 1 || level === 2) {
@@ -9086,9 +9121,12 @@ var __name = (target, value) => __defProp(target, "name", { value, configurable:
       if (document.body.classList.contains("voice-first")) return;
       const view = document.getElementById("softKeyboard");
       const total = view && view.clientHeight || window.innerHeight;
+      const compact = !this.lettersVisible;
+      const fullBase = this.nativeStoredHeightCss > 0 ? this.nativeStoredHeightCss : this.heightDefaultCss || 272;
+      const budgetTotal = compact ? Math.max(total, fullBase + this.safeBottomPx() + this.bottomPadPx()) : total;
       const safe = this.floating ? 0 : this.safeBottomPx();
       const pad = this.floating ? 0 : this.bottomPadPx();
-      const available = Math.max(0, total - safe - pad);
+      const available = Math.max(0, budgetTotal - safe - pad);
       const root = document.documentElement;
       if (root && root.style && typeof root.style.setProperty === "function") {
         root.style.setProperty("--kb-bottom-pad", pad + "px");
@@ -9101,7 +9139,7 @@ var __name = (target, value) => __defProp(target, "name", { value, configurable:
         root.style.setProperty("--kb-row-h", rowHeight + "px");
         root.style.setProperty("--safe-bottom", safe + "px");
       }
-      const signature = [total, pad, safe, rowHeight, this.landscape].join("/");
+      const signature = [total, pad, safe, rowHeight, this.landscape, compact].join("/");
       if (this._lastHeightSig !== void 0 && signature !== this._lastHeightSig && !this._heightConverging && typeof requestAnimationFrame === "function") {
         this._heightConverging = true;
         requestAnimationFrame(() => {
@@ -9374,6 +9412,20 @@ var __name = (target, value) => __defProp(target, "name", { value, configurable:
         this.toggleSettingsPanel();
       });
       menu.append(settingsRow);
+      const lettersRow = document.createElement("button");
+      lettersRow.className = "settings-entry";
+      lettersRow.dataset.lettersToggle = "1";
+      const lettersPrep = document.createElement("span");
+      lettersPrep.className = "prep";
+      lettersPrep.textContent = "Aa";
+      const lettersTitle = document.createElement("span");
+      lettersTitle.textContent = t(this.lettersVisible ? "\u9690\u85CF\u5B57\u6BCD\u533A" : "\u663E\u793A\u5B57\u6BCD\u533A");
+      lettersRow.append(lettersPrep, lettersTitle);
+      lettersRow.addEventListener("click", () => {
+        this.closeModeMenu();
+        this.toggleLettersVisible();
+      });
+      menu.append(lettersRow);
       menu.scrollTop = 0;
       menu.classList.add("open");
       menu.style.maxHeight = "none";
@@ -10008,9 +10060,10 @@ var __name = (target, value) => __defProp(target, "name", { value, configurable:
       this.showKeyLayer(this.editReturnLayer || "letters");
       this.maybeResumeCtrlView();
     }
-    /** 宿主光标四向：编辑面板、候选条空态方向键共用同一通道。
-     *  扩选态走 SHIFT+方向组合，普通态优先 editorCursor（与侧边条
-     *  同通道，终端 TYPE_NULL 亦兼容），旧壳回落无 meta 组合键。 */
+    /** 宿主光标四向：编辑面板、候选条空态方向键、单手侧边条共用同一通道。
+     *  每移动一步发一次按键触感（按住连发时按节拍逐步震，遵循按键振动
+     *  开关与强度档）；扩选态走 SHIFT+方向组合，普通态优先 editorCursor
+     *  （与侧边条同通道，终端 TYPE_NULL 亦兼容），旧壳回落无 meta 组合键。 */
     sendCursorKey(way, selecting = false) {
       const key = {
         up: "ArrowUp",
@@ -10019,6 +10072,7 @@ var __name = (target, value) => __defProp(target, "name", { value, configurable:
         right: "ArrowRight"
       }[way];
       if (!key) return;
+      this.nativeKeyFeedback();
       if (selecting) {
         this.sendCombo(["Shift", key]);
       } else if (typeof Native.editorCursor === "function") {
@@ -10026,6 +10080,56 @@ var __name = (target, value) => __defProp(target, "name", { value, configurable:
       } else {
         this.sendCombo([key]);
       }
+    }
+    /** 给光标键绑「按住连发」：短按仍由 click 走一次（与既有触屏/
+     *  键盘/测试语义一致）；按住超过 CURSOR_HOLD_DELAY_MS 后按
+     *  CURSOR_REPEAT_MS 连续调用 action，松手即停，且压掉这次长按
+     *  抬起时浏览器补发的 click，避免末尾多移一格。
+     *  计时器挂在实例上（不挂在会被 replaceChildren 拆掉的按钮上），
+     *  由 stopCursorHold 统一收尾；DOM 重建、失焦、收起都不会漏停。 */
+    bindCursorHold(button, action) {
+      if (button._cursorHoldBound) return;
+      button._cursorHoldBound = true;
+      const start = /* @__PURE__ */ __name(() => {
+        if (this.cursorHold) this.stopCursorHold();
+        button._cursorHoldRepeatFired = false;
+        button.classList.add("active-touch");
+        const hold = { button, delay: null, repeat: null };
+        this.cursorHold = hold;
+        hold.delay = setTimeout(() => {
+          if (this.cursorHold !== hold) return;
+          button._cursorHoldRepeatFired = true;
+          action();
+          hold.repeat = setInterval(() => {
+            if (this.cursorHold === hold) action();
+          }, CURSOR_REPEAT_MS);
+        }, CURSOR_HOLD_DELAY_MS);
+      }, "start");
+      const stop = /* @__PURE__ */ __name(() => {
+        if (this.cursorHold && this.cursorHold.button === button) {
+          this.stopCursorHold();
+        }
+      }, "stop");
+      button.addEventListener("touchstart", start, { passive: true });
+      button.addEventListener("mousedown", start);
+      button.addEventListener("touchend", stop, { passive: true });
+      button.addEventListener("touchcancel", stop, { passive: true });
+      button.addEventListener("mouseup", stop);
+      button.addEventListener("mouseleave", stop);
+      button.addEventListener("click", () => {
+        const repeated = button._cursorHoldRepeatFired;
+        button._cursorHoldRepeatFired = false;
+        this.stopCursorHold();
+        if (!repeated) action();
+      });
+    }
+    stopCursorHold() {
+      const hold = this.cursorHold;
+      if (!hold) return;
+      clearTimeout(hold.delay);
+      clearInterval(hold.repeat);
+      if (hold.button) hold.button.classList.remove("active-touch");
+      this.cursorHold = null;
     }
     renderEditPanel() {
       const layer = document.getElementById("editLayer");
@@ -10068,10 +10172,12 @@ var __name = (target, value) => __defProp(target, "name", { value, configurable:
         const el = grid.querySelector(`[data-edit="${edit}"]`);
         el.addEventListener("click", handler);
       }, "bind");
-      bind("up", () => cursor("up"));
-      bind("down", () => cursor("down"));
-      bind("left", () => cursor("left"));
-      bind("right", () => cursor("right"));
+      for (const way of ["up", "down", "left", "right"]) {
+        this.bindCursorHold(
+          grid.querySelector(`[data-edit="${way}"]`),
+          () => cursor(way)
+        );
+      }
       bind("home", () => this.sendCombo(this.editSelecting ? ["Shift", "Home"] : ["Home"]));
       bind("end", () => this.sendCombo(this.editSelecting ? ["Shift", "End"] : ["End"]));
       bind("all", () => this.call(() => Native.editorAction("selectAll", this.token)));
@@ -10108,38 +10214,35 @@ var __name = (target, value) => __defProp(target, "name", { value, configurable:
     renderSettingsPanel(page = this.settingsPage) {
       const panel = document.getElementById("settingsPanel");
       panel.replaceChildren();
-      if (page) {
-        this.showSettingsPageBar(page === "custom" ? t("\u5B9A\u5236\u6309\u952E") : "");
-      } else {
-        this.hideSettingsPageBar();
-      }
+      this.showSettingsPageBar(page === "custom" ? t("\u5B9A\u5236\u6309\u952E") : "", !page);
       if (page === "custom") this.renderCustomPage(panel);
       else this.renderSettingsHome(panel);
     }
-    /** Sub-page chrome lives in the candidate bar - a ‹ back
-     * button and the page title on the left, a close × on the right,
-     * same .tool pill styling as the rest of the toolbar; every regular
-     * tool hides while a sub-page is up (body.settings-page). */
-    showSettingsPageBar(title) {
+    /** 设置面板 chrome 住在候选条槽位：子页面左 ‹ + 标题、右 ×；
+     * 首页只留标题 + ×。面板打开时常规工具让位（body.settings-page）。 */
+    showSettingsPageBar(title, home = false) {
       const bar = document.getElementById("settingsPageBar");
       bar.replaceChildren();
-      const back = document.createElement("button");
-      back.className = "tool";
-      back.textContent = "\u2039";
-      back.setAttribute("aria-label", t("\u8FD4\u56DE\u8BBE\u7F6E\u9996\u9875"));
-      back.addEventListener("click", () => {
-        this.settingsPage = null;
-        this.renderSettingsPanel();
-      });
+      if (!home) {
+        const back = document.createElement("button");
+        back.className = "tool";
+        back.textContent = "\u2039";
+        back.setAttribute("aria-label", t("\u8FD4\u56DE\u8BBE\u7F6E\u9996\u9875"));
+        back.addEventListener("click", () => {
+          this.settingsPage = null;
+          this.renderSettingsPanel();
+        });
+        bar.append(back);
+      }
       const label = document.createElement("span");
       label.className = "page-title";
-      label.textContent = title;
+      label.textContent = home ? t("\u5FEB\u6377\u8BBE\u7F6E") : title;
       const close = document.createElement("button");
       close.className = "tool";
       close.textContent = "\xD7";
       close.setAttribute("aria-label", t("\u6536\u8D77\u8BBE\u7F6E"));
       close.addEventListener("click", () => this.closeSettingsPanel());
-      bar.append(back, label, close);
+      bar.append(label, close);
       bar.hidden = false;
       document.body.classList.add("settings-page");
     }
@@ -11724,6 +11827,7 @@ var __name = (target, value) => __defProp(target, "name", { value, configurable:
     renderCandidateCursorTools() {
       const bar = document.getElementById("candidates");
       if (!bar) return;
+      this.stopCursorHold();
       bar.classList.add("cursor-bar");
       bar.replaceChildren();
       const defs = [
@@ -11741,14 +11845,19 @@ var __name = (target, value) => __defProp(target, "name", { value, configurable:
         b.setAttribute("aria-label", t(aria));
         b.setAttribute("data-i18n-aria-label", aria);
         if (key === "shift") b.setAttribute("aria-pressed", String(!!this.candidateCursorSelecting));
-        b.addEventListener("click", () => {
-          if (key === "shift") {
+        if (key === "shift") {
+          b.addEventListener("click", () => {
+            this.nativeKeyFeedback();
             this.candidateCursorSelecting = !this.candidateCursorSelecting;
             this.renderCandidateCursorTools();
             return;
-          }
-          this.sendCursorKey(key, this.candidateCursorSelecting);
-        });
+          });
+        } else {
+          this.bindCursorHold(
+            b,
+            () => this.sendCursorKey(key, this.candidateCursorSelecting)
+          );
+        }
         b.addEventListener("mousedown", (event) => event.preventDefault());
         bar.append(b);
       }
@@ -11756,6 +11865,7 @@ var __name = (target, value) => __defProp(target, "name", { value, configurable:
     }
     renderCandidates(state) {
       if (this.variantReplaying) return;
+      this.stopCursorHold();
       this.renderClipboardSuggestion(state);
       if (this.mode === "handwriting") {
         const inkBar = document.getElementById("candidates");
@@ -13078,6 +13188,11 @@ var __name = (target, value) => __defProp(target, "name", { value, configurable:
           this.pickOnceSuppressAssoc = false;
         }
       }
+      const shiftWidth = Number(payload.cursorShiftWidth);
+      if (Number.isFinite(shiftWidth) && shiftWidth >= 38 && shiftWidth <= 160) {
+        this.cursorShiftWidth = shiftWidth;
+        document.documentElement.style.setProperty("--cursor-shift-width", shiftWidth + "px");
+      }
       if (payload.hideSide === "left" || payload.hideSide === "right") {
         this.hideSide = payload.hideSide;
         this.applyHideSide();
@@ -13097,6 +13212,11 @@ var __name = (target, value) => __defProp(target, "name", { value, configurable:
         const changed = JSON.stringify(this.candidatePositions) !== JSON.stringify(payload.candidatePositions);
         this.candidatePositions = payload.candidatePositions;
         if (changed) this.applyCandidatePositions();
+      }
+      if (typeof payload.showLetters === "boolean") {
+        this.lettersVisible = payload.showLetters;
+        this.applyShowLetters();
+        this.ensureHandwritingLetters();
       }
       this.applyOneHand();
       this.applyBackground();
@@ -14056,8 +14176,10 @@ var __name = (target, value) => __defProp(target, "name", { value, configurable:
       hideSide: keyboard.hideSide,
       hideKeyHidden: keyboard.hideKeyHidden,
       closeFreq: keyboard.closeFreq,
+      lettersVisible: keyboard.lettersVisible,
       candidateMoveCode: keyboard.candidateMoveCode(),
       candidateCursorSelecting: keyboard.candidateCursorSelecting,
+      cursorShiftWidth: keyboard.cursorShiftWidth,
       cursorTools: document.querySelectorAll("#candidates [data-cursor-key]").length,
       // #45 万象 / 键功能引导开关。
       wxSlashOn: keyboard.wxSlashOn,

@@ -17,6 +17,7 @@ object InputExperiencePrefs {
         "clipboardBudgetMiB" to (4 to 1..16),
         "hapticAmplitude" to (31 to 1..100),
         "hapticDuration" to (18 to 1..60),
+        "cursorShiftWidth" to (38 to 38..160),
     )
     private fun prefs(context: Context) = context.getSharedPreferences(KEYBOARD_PREFS_FILE, Context.MODE_PRIVATE)
     private fun key(name: String) = "input_$name"

@@ -1340,6 +1340,8 @@ class KeyboardWorld {
                 closeFreq: true,
                 // 长按手动候选位置表（与 SettingsBridge.readCandidatePositions 的空表默认对齐）。
                 candidatePositions: {},
+                // 字母键区显示开关（与 SettingsBridge.readShowLetters 的 true 默认对齐）。
+                showLetters: true,
                 orientation: 'portrait',
                 engineDataReady: { pinyin: true, 'double-pinyin': true, japanese: true, french: true, russian: true },
             },

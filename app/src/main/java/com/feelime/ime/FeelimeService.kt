@@ -1746,6 +1746,14 @@ class FeelimeService : InputMethodService(), AsrEngine.Listener, InkEngineListen
                 )
                 else -> hwCandidatesHeightPx()
             }
+            // 隐藏字母区：窗口只留候选条 + 一行底行，不读用户保存的
+            // 完整高度（恢复字母区后原高度仍从 pref 生效）。CSS 预算
+            // = preedit band(18~25) + 候选条槽(52) + 一行键(45~48)
+            // + 底 padding(5) ≈ 128dp；略留 2dp 余量防裁切。
+            // 但用户主动打开占满键区的视图（快捷设置/统计/编辑/数字/
+            // 符号等）时 hwPanelHeightState="full"，必须临时放宽到完整
+            // 高度，否则面板被压成一条、关闭入口一起消失＝键盘卡死。
+            !readShowLetters(this) && hwPanelHeightState != "full" -> dp(128)
             keyboardHeightOverride > 0 -> keyboardHeightOverride
             else -> desiredHeightPx
         }
@@ -3454,6 +3462,7 @@ class FeelimeService : InputMethodService(), AsrEngine.Listener, InkEngineListen
             })
             .put("closeFreq", readCloseFreq(this))
             .put("candidatePositions", readCandidatePositions(this))
+            .put("showLetters", readShowLetters(this))
             // #39 横屏三级页三项 + 挖孔安全区实测值（css px，竖屏恒 0）。
             // safeSide 只有横屏需要（SHORT_EDGES 铺进挖孔区后键区让位用），
             // 与安全区开关分开下发：开关管要不要让，insets 管让多少。
@@ -4769,6 +4778,19 @@ class FeelimeService : InputMethodService(), AsrEngine.Listener, InkEngineListen
                 "closeFreq" -> {
                     keyboardPrefs.edit().putBoolean(PREF_CLOSE_FREQ, value == "1" || value == "true").commit()
                     sendBroadcast(Intent(ACTION_CLOSE_FREQ_CHANGED).setPackage(packageName))
+                    ACTION_KEYBOARD_PREFS_CHANGED
+                }
+                "showLetters" -> {
+                    // 字母区显隐是高频切换：apply() 同步更新进程内内存镜像、
+                    // 磁盘异步落盘，避免整份 prefs XML 的 commit()+fsync 卡
+                    // 主线程（实测偶发 500ms+）。随后直接 requestLayout 让
+                    // onMeasure 在下一帧读到新值收紧/放宽窗口，不再等广播
+                    // 往返；广播仍照发，供 hello 回推与其它观察者对齐状态。
+                    keyboardPrefs.edit()
+                        .putBoolean(PREF_SHOW_LETTERS, value == "1" || value == "true")
+                        .apply()
+                    (keyboardView?.parent as? View)?.requestLayout()
+                    inputViewHost?.requestLayout()
                     ACTION_KEYBOARD_PREFS_CHANGED
                 }
                 "cnEnComposingGuard" -> {

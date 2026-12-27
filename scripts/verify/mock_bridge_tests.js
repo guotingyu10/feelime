@@ -5263,6 +5263,96 @@ test('F key lives in the long-press mode menu, not on the candidate bar', () => 
     assert(!menu.classList.contains('open'), 'menu closes after the settings pick');
 });
 
+test('long-press menu toggles the letter area and keeps candidate bar + bottom row', () => {
+    const world = fresh();
+    const openLettersEntry = () => {
+        world.touchDown(world.$('modeToggle'));
+        world.clock.advance(360);
+        world.touchUp(world.$('modeToggle'));
+        return [...world.$('modeMenu').children]
+            .find(el => el.dataset.lettersToggle === '1');
+    };
+    const first = openLettersEntry();
+    assert(first, 'letter-area toggle row appended to the long-press menu');
+    assert(first.textContent.includes('隐藏字母区'), 'off entry labelled 隐藏字母区 when visible');
+    world.tap(first);
+    assert(world.document.body.classList.contains('letters-hidden'), 'hiding letters sets body class');
+    equal(world.context.window.Feelime.debugState().lettersVisible, false, 'debugState follows toggle');
+    const hideCall = world.native.of('setQuickPref').slice(-1)[0];
+    equal(`${hideCall.args[0]}=${hideCall.args[1]}`, 'showLetters=0', 'hiding writes showLetters=0');
+    assert(world.$('candidateBar') && world.$('qwertyLayer').children.length > 1,
+        'candidate bar and bottom row stay in the DOM');
+
+    world.hello({ showLetters: false });
+    world.touchDown(world.$('modeToggle'));
+    world.clock.advance(360);
+    world.touchUp(world.$('modeToggle'));
+    const second = [...world.$('modeMenu').children]
+        .find(el => el.dataset.lettersToggle === '1');
+    assert(second.textContent.includes('显示字母区'), 'entry flips to 显示字母区 when hidden');
+    world.tap(second);
+    assert(!world.document.body.classList.contains('letters-hidden'), 'showing letters clears body class');
+    equal(world.context.window.Feelime.debugState().lettersVisible, true, 'debugState restored');
+    const showCall = world.native.of('setQuickPref').slice(-1)[0];
+    equal(`${showCall.args[0]}=${showCall.args[1]}`, 'showLetters=1', 'showing writes showLetters=1');
+});
+
+test('hiding letters from a replacement key layer returns to the main grid', () => {
+    const world = fresh();
+    world.context.window.Feelime.showNumpad();
+    assert(!world.$('numPadLayer').hidden, 'numpad replacement layer is open');
+    world.touchDown(world.$('modeToggle'));
+    world.clock.advance(360);
+    world.touchUp(world.$('modeToggle'));
+    const entry = [...world.$('modeMenu').children]
+        .find(el => el.dataset.lettersToggle === '1');
+    world.tap(entry);
+    assert(world.document.body.classList.contains('letters-hidden'), 'letters hidden');
+    assert(world.$('numPadLayer').hidden, 'replacement layer closed so compact window cannot clip it');
+    assert(!world.$('qwertyLayer').hidden, 'main grid restored');
+});
+
+test('quick settings in hidden-letter-area requests full height and exposes a close button', () => {
+    const world = fresh();
+    world.hello({ showLetters: false });
+    assert(world.document.body.classList.contains('letters-hidden'), 'letters hidden');
+    world.context.window.Feelime.toggleSettingsPanel();
+    const panel = world.$('settingsPanel');
+    assert(panel.classList.contains('open'), 'quick settings panel opens');
+    assert(world.$('qwertyLayer').hidden, 'key layer hidden while panel open');
+    equal(world.native.of('hwPanelHeight').slice(-1)[0].args[0], 'full',
+        'panel requests full height so native compact 128dp cannot crush it');
+    const bar = world.$('settingsPageBar');
+    assert(!bar.hidden && world.document.body.classList.contains('settings-page'),
+        'candidate bar swaps to settings chrome with a close entry');
+    const close = [...bar.querySelectorAll('button')].find(b => b.textContent === '×');
+    assert(close, 'home page exposes a close button');
+    world.tap(close);
+    assert(!panel.classList.contains('open'), 'close button exits the panel');
+    assert(!world.$('qwertyLayer').hidden, 'key layer restored');
+    assert(world.document.body.classList.contains('letters-hidden'), 'compact letter area stays off');
+    equal(world.native.of('hwPanelHeight').slice(-1)[0].args[0], 'candidates',
+        'height falls back to compact candidates state');
+});
+
+test('switching to handwriting in hidden-letter-area restores letters and writes pref', () => {
+    const world = fresh();
+    world.hello({ showLetters: false });
+    assert(world.document.body.classList.contains('letters-hidden'), 'letters hidden first');
+    world.engineState({ mode: 'handwriting' });
+    assert(!world.document.body.classList.contains('letters-hidden'), 'handwriting restores letter area');
+    assert(world.$('inkPad'), 'handwriting pad rendered');
+    const call = world.native.of('setQuickPref').slice(-1)[0];
+    equal(`${call.args[0]}=${call.args[1]}`, 'showLetters=1', 'restored pref written back');
+});
+
+test('hello with showLetters=false and handwriting clears stale compact pref', () => {
+    const world = fresh({ mode: 'handwriting', showLetters: false,
+        engineDataReady: { handwriting: true, pinyin: true, 'double-pinyin': true,
+            t9: true, stroke: true, japanese: true, french: true, russian: true } });
+    assert(!world.document.body.classList.contains('letters-hidden'), 'stale compact pref cleared on hello');
+    assert(world.$('inkPad'), 'handwriting pad usable instead of clipped compact window');
+});
 
 test('phrase editor strip + item menu hit the bridge',  ()=> {
     const world = fresh();
@@ -6790,6 +6880,11 @@ test('one-handed mode rides hello into the side pad (issue #15)', () => {
     assert(pad, 'side pad exists');
     equal(world.document.querySelectorAll('#sideGrid .side-key').length, 8,
         'cursor cluster has 8 keys (4 arrows + selectAll/paste/copy/cut)');
+    world.native.reset();
+    world.tap(world.document.querySelector('#sideGrid [data-side-cursor="left"]'));
+    equal(JSON.stringify(world.native.of('editorCursor').map(c => c.args[0])), '["left"]',
+        'side pad arrow rides the shared cursor channel');
+    equal(world.native.of('keyFeedback').length, 1, 'side pad arrow also vibrates per step');
     world.hello({oneHand: 2});
     equal(world.document.body.dataset.oneHand, 'right', 'right tier applied');
     world.hello({oneHand: 0, sideContent: 1});
@@ -9602,6 +9697,86 @@ test('empty candidate bar shows cursor tools; candidates replace them', () => {
     assert(!world.$('candidates').classList.contains('cursor-bar'), 'cursor styling removed');
 });
 
+test('cursor tools repeat while held and stop on release', () => {
+    const world = fresh({ mode: 'pinyin' });
+    world.engineState({ mode: 'pinyin', revision: 1, composing: '', rawInput: '',
+        candidates: [], hasNextPage: false });
+    const tool = key => world.document.querySelector(`#candidates [data-cursor-key="${key}"]`);
+    let left = tool('left');
+
+    // 短按仍只走一次 click，不产生额外连发；每移一格震一次。
+    world.native.reset();
+    world.tap(left);
+    equal(JSON.stringify(world.native.of('editorCursor').map(c => c.args[0])), '["left"]',
+        'short tap moves one step');
+    equal(world.native.of('keyFeedback').length, 1, 'one feedback per short tap');
+
+    // Shift 是 toggle，但点击同样给按键振动 + 按键声音反馈。
+    world.native.reset();
+    world.tap(tool('shift'));
+    equal(world.native.of('keyFeedback').length, 1, 'shift tap vibrates and sounds');
+    world.tap(tool('shift'));
+    equal(world.native.of('keyFeedback').length, 2, 'shift toggle back also gives feedback');
+
+    // 按住：初始延迟前不动，之后按固定节拍连续移动，松手（含补发 click）即停且不末尾多移；
+    // 每一步都发一次震动反馈。
+    world.native.reset();
+    world.touchDown(left);
+    world.clock.advance(349);
+    equal(world.native.of('editorCursor').length, 0, 'no repeat before initial hold delay');
+    equal(world.native.of('keyFeedback').length, 0, 'no feedback before first move');
+    world.clock.advance(2);
+    equal(world.native.of('editorCursor').length, 1, 'first repeat after initial delay');
+    equal(world.native.of('keyFeedback').length, 1, 'one feedback on first repeat');
+    world.clock.advance(240);
+    equal(world.native.of('editorCursor').length, 4, 'repeats at fixed interval');
+    equal(world.native.of('keyFeedback').length, 4, 'one feedback per repeated step');
+    world.touchUp(left);
+    equal(world.native.of('editorCursor').length, 4, 'release stops and suppresses trailing click');
+    equal(world.native.of('keyFeedback').length, 4, 'no extra feedback on release');
+    world.clock.advance(500);
+    equal(world.native.of('editorCursor').length, 4, 'no repeat after release');
+    equal(world.native.of('keyFeedback').length, 4, 'no feedback after release');
+
+    // 扩选态按住同样连发 SHIFT+方向组合，同样一步一震。
+    world.tap(tool('shift'));
+    world.native.reset();
+    world.touchDown(tool('right'));
+    world.clock.advance(350 + 80 * 2);
+    equal(world.native.of('keyEventPhysical').length, 3, 'armed hold repeats Shift+ArrowRight');
+    equal(world.native.of('keyFeedback').length, 3, 'one feedback per armed step');
+    world.touchUp(tool('right'));
+    equal(world.native.of('keyEventPhysical').length, 3, 'armed release adds no extra step');
+    equal(world.native.of('keyFeedback').length, 3, 'no extra armed feedback on release');
+
+    // touchcancel / 候选条重绘立即停表，避免按钮被拆掉后仍连发。
+    world.tap(tool('shift'));
+    left = tool('left');
+    world.native.reset();
+    world.touchDown(left);
+    world.clock.advance(350);
+    world.touchCancel(left);
+    world.clock.advance(500);
+    equal(world.native.of('editorCursor').length, 1, 'touchcancel stops repeat');
+    equal(world.native.of('keyFeedback').length, 1, 'touchcancel produces no extra feedback');
+});
+
+test('cursor Shift width rides hello into --cursor-shift-width', () => {
+    const world = fresh({ mode: 'pinyin' });
+    world.engineState({ mode: 'pinyin', revision: 1, composing: '', rawInput: '',
+        candidates: [], hasNextPage: false });
+    const cssVar = () => world.document.documentElement.style.getPropertyValue('--cursor-shift-width');
+    equal(world.context.window.Feelime.debugState().cursorShiftWidth, 38, 'cursor Shift defaults to 38px');
+    equal(cssVar(), undefined, 'no inline override before hello carries a width');
+    world.hello({ cursorShiftWidth: 96 });
+    equal(world.context.window.Feelime.debugState().cursorShiftWidth, 96, 'hello updates cursor Shift width');
+    equal(cssVar(), '96px', 'CSS variable drives the Shift key width');
+    world.hello({ cursorShiftWidth: 38 });
+    equal(cssVar(), '38px', 'default width can be restored');
+    world.hello({ cursorShiftWidth: 999 });
+    equal(world.context.window.Feelime.debugState().cursorShiftWidth, 38, 'out-of-range width ignored');
+});
+
 test('hide key side: hello controls placement, default left', () => {
     const world = fresh({ mode: 'pinyin' });
     equal(world.document.body.dataset.hideSide, 'left', 'hide key defaults to the left');
@@ -11287,12 +11462,20 @@ test('handwriting: pen-down yields the whole toolbar row including the dismiss c
 });
 
 test('handwriting: clearing strokes restores the toolbar with the dismiss chevron', () => {
-    const world = handwritingWorld();
+    const world = handwritingWorld({ hideKeyHidden: false });
     inkStroke(world, [[20, 20], [40, 24], [60, 30]]);
     world.$('composeClear').click(); // × = 清空返回工具栏（写字中同样成立）
     equal(world.$('setupButton').hidden, false, 'toolbar restored after clear');
     equal(world.$('hide').hidden, false, 'dismiss chevron back after clear');
     equal(world.$('inkTag').hidden, true, 'tag gone after clear');
+});
+
+test('handwriting: clearing strokes respects hideKeyHidden pref', () => {
+    const world = handwritingWorld();
+    inkStroke(world, [[20, 20], [40, 24], [60, 30]]);
+    world.$('composeClear').click();
+    equal(world.context.window.Feelime.debugState().hideKeyHidden, true, 'pref stays on');
+    equal(world.$('hide').hidden, true, 'dismiss chevron stays hidden after clear');
 });
 
 test('handwriting: pen-down drops stale candidates and late echoes never revive them', () => {

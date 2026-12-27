@@ -5054,10 +5054,16 @@ test('1.5 input settings: mutually exclusive notices and independent feedback co
     equal(w.lastCall('setInputOption').args, ['panelSeparators', '0', w.token], 'saves the dividers option');
     w.push({ ...BASE_STATE, panelSmallIcons: true, panelSeparators: false });
     assert(w.$('panelSmallIcons').checked && !w.$('panelSeparators').checked, 'renders saved styles');
-    for (const [id, value] of [['hapticAmplitude','1'], ['hapticDuration','3'], ['clipboardMaxItems','2000'], ['clipboardBudgetMiB','16']]) {
+    for (const [id, value] of [['hapticAmplitude','1'], ['hapticDuration','3'], ['clipboardMaxItems','2000'], ['clipboardBudgetMiB','16'], ['cursorShiftWidth','96']]) {
         w.$(id).value = value; change(id);
         equal(w.lastCall('setInputOption').args, [id, value, w.token], 'native persists '+id);
     }
+    w.$('cursorShiftWidth').value = '96';
+    w.$('cursorShiftWidth').listeners.find(l => l.type === 'input').handler({target: w.$('cursorShiftWidth')});
+    equal(w.$('cursorShiftWidthOut').textContent, '96 px', 'cursor Shift width output shows px');
+    w.push({ ...BASE_STATE, cursorShiftWidth: 120 });
+    equal(w.$('cursorShiftWidth').value, '120', 'cursor Shift width renders saved state');
+    equal(w.$('cursorShiftWidthOut').textContent, '120 px', 'cursor Shift width unit renders on state push');
 });
 
 test('1.5 T9 extras: save all symbols and reject over-limit without losing draft', () => {

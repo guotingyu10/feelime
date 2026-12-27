@@ -126,5 +126,64 @@ if (!cursorRightRule) {
 }
 pass('R4 cursor layout', 'Shift pinned left, arrow cluster pushed right');
 
+// ---- R5: hidden-letter-area must collapse T9/stroke grids to the bottom row.
+// T9/stroke render one .t9-grid container instead of multiple .kb-row
+// children, so the generic "#qwertyLayer > :not(:last-child)" rule leaves the
+// entire key grid inside a 128dp window: the bottom row (and the long-press
+// mode toggle that restores letters) gets clipped off screen, bricking the IME.
+const t9Hidden =
+    /body\.letters-hidden\s+#qwertyLayer\s+\.t9-grid\s*\{[^}]*display:\s*block/.test(CSS) &&
+    /body\.letters-hidden\s+#qwertyLayer\s+\.t9-grid\s*>\s*:not\(\.t9-r4\)\s*\{[^}]*display:\s*none\s*!important/.test(CSS) &&
+    /body\.letters-hidden\s+#qwertyLayer\s+\.t9-r4\s*\{[^}]*display:\s*flex/.test(CSS);
+if (!t9Hidden) {
+    fail('R5 hidden T9',
+        'missing body.letters-hidden #qwertyLayer .t9-grid / .t9-r4 rules — ' +
+        'T9 bottom row must stay visible inside the compact window');
+}
+pass('R5 hidden T9', 'T9/stroke hidden-letter-area keeps bottom row only');
+
+// ---- R6: hidden-letter-area collapse must target #qwertyLayer only.
+// A broad `body.letters-hidden .kb-layer` also crushes quick settings /
+// stats / edit / calculator / numpad views when native grants full height
+// (hwPanelHeightState="full"), hiding their close entry and bricking the IME.
+const scopedHidden =
+    /body\.letters-hidden\s+#qwertyLayer\s*\{[^}]*flex:\s*0\s+0\s+auto/.test(CSS) &&
+    /body\.letters-hidden\s+#qwertyLayer\s*>\s*:not\(:last-child\)\s*\{[^}]*display:\s*none\s*!important/.test(CSS) &&
+    !/body\.letters-hidden\s+\.kb-layer\b/.test(CSS);
+if (!scopedHidden) {
+    fail('R6 hidden scope',
+        'hidden-letter-area rules must be scoped to #qwertyLayer only — ' +
+        'never body.letters-hidden .kb-layer (crushes independent panels)');
+}
+pass('R6 hidden scope', 'hidden-letter-area collapse targets main key layer only');
+
+// ---- R7: hidden-letter-area must collapse handwriting .ink-layout to the bottom row.
+// Handwriting renders one .ink-layout container (~397px tall), not multiple
+// .kb-row children or a .t9-grid. Without this rule the compact 128dp window
+// clips the bottom row and the long-press mode toggle that restores letters,
+// bricking the IME (same failure class as R5 for T9).
+const inkHidden =
+    /body\.letters-hidden\s+#qwertyLayer\s+\.ink-layout\s*\{[^}]*height:\s*var\(--ink-row-h/.test(CSS) &&
+    /body\.letters-hidden\s+#qwertyLayer\s+\.ink-layout\s*>\s*:not\(\.ink-bottom\)\s*\{[^}]*display:\s*none\s*!important/.test(CSS);
+if (!inkHidden) {
+    fail('R7 hidden handwriting',
+        'missing body.letters-hidden #qwertyLayer .ink-layout / .ink-bottom rules — ' +
+        'handwriting bottom row must stay visible inside the compact window');
+}
+pass('R7 hidden handwriting', 'handwriting hidden-letter-area keeps bottom row only');
+
+// ---- R8: cursor-bar Shift width must be driven by --cursor-shift-width.
+// Setting → Input → Keyboard feel adjusts the Shift key width (38-160px)
+// through hello → CSS variable; the rule must keep the 38px default so old
+// APKs / hello snapshots without the field render the original compact bar.
+const shiftWidthRule =
+    /#candidates\.cursor-bar\s+\.cursor-tool\[data-cursor-key="shift"\]\s*\{[^}]*width:\s*var\(--cursor-shift-width\s*,\s*38px\)/.test(CSS);
+if (!shiftWidthRule) {
+    fail('R8 cursor shift width',
+        'missing `#candidates.cursor-bar .cursor-tool[data-cursor-key="shift"] ' +
+        '{ width: var(--cursor-shift-width, 38px) }` — Shift width must be configurable');
+}
+pass('R8 cursor shift width', 'cursor Shift width driven by --cursor-shift-width (38px default)');
+
 console.log(failures ? `\ncss_lint: ${failures} failure(s)` : '\ncss_lint: all rules pass');
 process.exit(failures ? 1 : 0);

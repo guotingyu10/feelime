@@ -807,11 +807,16 @@ body.settings-page #candidateBar > .tool { display: none; }
     font-size: 18px;
     font-weight: 600;
 }
+/* 光标条 Shift 宽度可在设置→输入→键盘手感调节（38-160px，默认 38px）。 */
+#candidates.cursor-bar .cursor-tool[data-cursor-key="shift"] {
+    width: var(--cursor-shift-width, 38px);
+}
 .cursor-tool.armed {
     background: var(--mod-active-bg, #103a24);
     color: var(--accent-text, var(--accent));
     box-shadow: inset 0 0 0 1px var(--accent);
 }
+.cursor-tool.active-touch { background: var(--pressed); }
 
 /* 收起键落点（设置页可切，默认左）：只改 flex order，DOM 锚点不变。 */
 body:not([data-hide-side]) #hide,
@@ -1055,6 +1060,58 @@ body[data-cap-single="on"] .kb-key.kb-letter .kb-main {
 .sep { font-size: 14px; font-weight: 500; }
 .kb-layer[hidden] { display: none; }
 .kb-layer { flex: 1; min-height: 0; display: flex; flex-direction: column; justify-content: space-between; }
+/* 隐藏字母区（长按菜单开关）：只留候选条（含空态方向键工具）与底行。
+ * 原生 contentHeightPx 同步把 IME 窗口收紧到候选条 + 一行底行。 */
+/* 只收窄主键盘层 #qwertyLayer：快捷设置/统计/编辑/计算器/数字层等
+ * 独立视图由原生 hwPanelHeightState="full" 临时放宽到完整高度，不能被
+ * 这条规则误压（否则面板只剩一条、连关闭入口都消失）。 */
+body.letters-hidden #qwertyLayer {
+    flex: 0 0 auto;
+    justify-content: flex-start;
+}
+body.letters-hidden #qwertyLayer > :not(:last-child) {
+    display: none !important;
+}
+/* T9 / 笔画的键区是单个 .t9-grid 网格容器（不是多个 .kb-row），
+ * 上面的「只留最后一个直接子元素」对它无效：若整块网格留在收紧后的
+ * 128dp 窗口里，前几行会被裁出屏幕、底行连同恢复菜单的中英键一起
+ * 消失，输入法彻底卡死。隐藏字母区时只留 .t9-r4 底行。 */
+body.letters-hidden #qwertyLayer .t9-grid {
+    display: block;
+    height: var(--kb-row-h, 54px);
+}
+body.letters-hidden #qwertyLayer .t9-grid > :not(.t9-r4) {
+    display: none !important;
+}
+body.letters-hidden #qwertyLayer .t9-r4 {
+    display: flex;
+    width: 100%;
+    height: 100%;
+    grid-row: auto;
+    grid-column: auto;
+}
+/* 手写键面是单个 .ink-layout 容器，上面两条「只留最后一个直接子元素」
+ * 与 .t9-grid 规则都管不到它：紧凑 128dp 窗口里整块 397px 的手写布局
+ * 溢出，底行连同中英/模式菜单恢复入口一起被裁出屏幕＝键盘卡死。
+ * 隐藏字母区时手写态同样只留底行（JS 侧进手写已自动恢复字母区，
+ * 本规则兜住 hello 同时下发 showLetters=0 + handwriting 的存量态）。 */
+body.letters-hidden #qwertyLayer .ink-layout {
+    flex: 0 0 auto;
+    height: var(--ink-row-h, 46px);
+}
+body.letters-hidden #qwertyLayer .ink-layout > :not(.ink-bottom) {
+    display: none !important;
+}
+/* 横屏手写没有 .ink-bottom（底行键并入右列 .ink-rail），保留右列避免空白。 */
+body.landscape.letters-hidden #qwertyLayer .ink-layout {
+    height: auto;
+}
+body.landscape.letters-hidden #qwertyLayer .ink-layout > :not(.ink-rail) {
+    display: none !important;
+}
+body.landscape.letters-hidden #qwertyLayer .ink-rail {
+    display: flex !important;
+}
 /* #symGrid 是竖向滚动容器（分类行数不设限，货币/假名/制表等多行
  * 分类上下滑动）。justify-content 不能留在 scroller 本体——溢出时
  * 负剩余空间把起始方向的内容裁进不可滚区（.sym-custom-row 同教训），

@@ -1282,6 +1282,8 @@ const I18N = {
     "input.feel.candFontHint": "\u5019\u9009\u8BCD\u6587\u5B57\u7684\u5927\u5C0F\uFF0880%-150%\uFF09\uFF0C\u4E0D\u6539\u53D8\u952E\u76D8\u884C\u9AD8\u3002",
     "input.feel.keycapFont": "\u952E\u5E3D\u5B57\u53F7",
     "input.feel.keycapFontHint": "\u952E\u5E3D\u4E3B\u6587\u5B57\u7684\u5927\u5C0F\uFF0850-150%\uFF09\uFF0C\u4E0D\u6539\u53D8\u952E\u76D8\u884C\u9AD8\uFF1B\u8FC7\u5927\u65F6\u81EA\u52A8\u6536\u5728\u89D2\u6807\u4E0B\u65B9\u3002",
+    "input.feel.cursorShiftWidth": "\u5149\u6807 Shift \u5BBD\u5EA6",
+    "input.feel.cursorShiftWidthHint": "\u5019\u9009\u6761\u7A7A\u6001\u5149\u6807\u5DE5\u5177\u4E2D Shift \u952E\u7684\u5BBD\u5EA6\uFF0838-160 px\uFF09\uFF0C\u4E0D\u6539\u53D8\u952E\u76D8\u9AD8\u5EA6\u3002",
     "input.feel.userFont": "\u952E\u76D8\u5B57\u4F53",
     "input.feel.userFontHint": "\u7528\u5BFC\u5165\u7684\u5B57\u4F53\u6E32\u67D3\u952E\u76D8\u6587\u5B57\uFF08TTF/OTF\uFF09\uFF1B\u4E0D\u968F\u6570\u636E\u5907\u4EFD\uFF0C\u6362\u673A\u540E\u9700\u91CD\u65B0\u5BFC\u5165\u3002",
     "input.feel.userFontImport": "\u5BFC\u5165\u5B57\u4F53\u2026",
@@ -2508,6 +2510,8 @@ const I18N = {
     "input.feel.candFontHint": "Size of the candidate words (80%-150%); keyboard row height is unchanged.",
     "input.feel.keycapFont": "Keycap text size",
     "input.feel.keycapFontHint": "Size of the keycap labels (50%-150%); row height is unchanged. Oversized labels are clamped under the superscripts.",
+    "input.feel.cursorShiftWidth": "Cursor Shift width",
+    "input.feel.cursorShiftWidthHint": "Width of the Shift key in the empty candidate-bar cursor tools (38-160 px); keyboard height is unchanged.",
     "input.feel.userFont": "Keyboard font",
     "input.feel.userFontHint": "Render keyboard text with an imported font (TTF/OTF). Not included in backups; re-import after switching devices.",
     "input.feel.userFontImport": "Import font\u2026",
@@ -4681,9 +4685,10 @@ const EXPERIENCE_BOOLS = [
   "panelSeparators",
   "clipboardBackground"
 ];
-const EXPERIENCE_NUMBERS = ["clipboardMaxItems", "clipboardBudgetMiB", "hapticAmplitude", "hapticDuration"];
+const EXPERIENCE_NUMBERS = ["clipboardMaxItems", "clipboardBudgetMiB", "hapticAmplitude", "hapticDuration", "cursorShiftWidth"];
+const experienceUnit = /* @__PURE__ */ __name((key) => key === "hapticAmplitude" ? "%" : key === "cursorShiftWidth" ? " px" : " ms", "experienceUnit");
 function renderExperience(state) {
-  const defaults = { clipboardMaxItems: 200, clipboardBudgetMiB: 4, hapticAmplitude: 31, hapticDuration: 18 };
+  const defaults = { clipboardMaxItems: 200, clipboardBudgetMiB: 4, hapticAmplitude: 31, hapticDuration: 18, cursorShiftWidth: 38 };
   EXPERIENCE_BOOLS.forEach((key) => {
     $(key).checked = state[key] === void 0 ? ["autoNumpad", "inkPinyin", "clipboardSuggestion", "clipboardBackground", "clipboardClearHaptic", "panelSeparators"].includes(key) : state[key] === true;
   });
@@ -4691,7 +4696,7 @@ function renderExperience(state) {
     var _a;
     if (document.activeElement !== $(key)) $(key).value = String((_a = state[key]) != null ? _a : defaults[key]);
     const output = $(key + "Out");
-    if (output) output.textContent = $(key).value + (key === "hapticAmplitude" ? "%" : " ms");
+    if (output) output.textContent = $(key).value + experienceUnit(key);
   });
   $("hapticAmplitude").disabled = state.keyHapticAmplitude === false;
 }
@@ -4706,7 +4711,7 @@ EXPERIENCE_BOOLS.forEach((key) => $(key).addEventListener("change", () => {
 EXPERIENCE_NUMBERS.forEach((key) => {
   $(key).addEventListener("input", () => {
     const output = $(key + "Out");
-    if (output) output.textContent = $(key).value + (key === "hapticAmplitude" ? "%" : " ms");
+    if (output) output.textContent = $(key).value + experienceUnit(key);
   });
   $(key).addEventListener("change", () => call("setInputOption", key, $(key).value));
 });

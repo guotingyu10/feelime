@@ -982,6 +982,41 @@ tile 点按 no-op（typeof 守卫），绝不画假状态。二级内容（快�
   覆盖引擎序和英文插队，候选条、展开层、空格确认共用同一视图；多条移动按
   目标位次升序抽插，多次点按可累积。关闭调频不影响手动调位。
 
+### 7.9 长按菜单显示/隐藏字母区
+
+- 长按模式切换键的菜单末尾（`F 键盘设置` 之后）新增从属行
+  `Aa 隐藏字母区 / Aa 显示字母区`，class `settings-entry` 并带
+  `data-letters-toggle="1"`；不占长按菜单的键盘模式名额。
+- pref `feelime_keyboard.show_letters`（默认 true＝显示完整字母区），
+  hello 字段 `showLetters`；点击走 `setQuickPref("showLetters","1|0")`
+  → `ACTION_KEYBOARD_PREFS_CHANGED` → `requestLayout` + `pushBridgeHello`。
+- 关闭时原生 `contentHeightPx` 绕过用户保存高度，把 IME 窗口收紧至
+  `dp(128) + safeBottom + bottomPad`（候选条槽 52 + 一行键 45~48 +
+  preedit band 18~25 + 底 padding 5）；JS 切 `body.letters-hidden`，
+  CSS 隐藏 `#qwertyLayer` 除最后一行（底行）外的所有行，`applyHeight`
+  用 `storedKbHeight || heightDefaultCss` 作虚拟总高推导 `--kb-row-h`，
+  保持底行键高与完整键盘一致。屏幕上只剩候选条（含空态方向键工具）
+  与底行（123 / 标点 / 语音 / 拼 En / 换行）。
+- 隐藏后仍可长按底行的「拼 En」键重开菜单恢复；恢复后原用户高度偏好
+  仍从 pref 生效。
+- **T9 / 笔画与替换层兜底（3.76.38）**：T9/笔画的键区是单个 `.t9-grid`
+  容器（非多个 `.kb-row`），通用规则 `#qwertyLayer > :not(:last-child)` 对
+  它无效，曾导致隐藏字母区时整块 T9 网格留在 128dp 窗口里、底行连同
+  恢复菜单的中英键被裁出屏幕，输入法不可用。现由
+  `body.letters-hidden #qwertyLayer .t9-grid` 隐藏除 `.t9-r4` 外的全部子元素并把
+  底行铺满一行；`applyShowLetters()` 在隐藏时若停在数字/符号/手写等
+  替换层则先回主键盘层。`css_lint.js` R5 守护这条规则。
+- **快捷设置面板与紧凑高度联动（3.76.39）**：隐藏字母区下点长按菜单
+  `F 键盘设置` 打开 `#settingsPanel` 时，`hideKeyLayers()` 藏掉底行、
+  `hwNotifyPanelHeight()` 上报 `full`，但 `contentHeightPx` 原先无条件
+  返回 `dp(128)`，面板被压成 51px 重叠且无关闭入口，键盘再次卡死。现：
+  ① 原生仅当 `hwPanelHeightState != "full"` 时用紧凑高度，面板/统计/
+  编辑/数字/符号等占满键区的视图临时放宽到完整高度，关闭后回落紧凑；
+  ② CSS 收窄规则从 `body.letters-hidden .kb-layer` 改为
+  `body.letters-hidden #qwertyLayer`，避免误压独立视图（`css_lint.js` R6）；
+  ③ 快捷设置首页也在候选条槽显示 `#settingsPageBar` 的「× 收起设置」，
+  任何模式下都能一键退出面板回到键盘。
+
 ## 8. 键盘热更新与包安全
 
 键盘前端（HTML/CSS/JS/VERSION）可以独立于 APK 更新。安全模型：包必须

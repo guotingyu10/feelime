@@ -244,6 +244,8 @@ const val PREF_CLOSE_FREQ = "close_freq"
  *  value 为 0 基目标位次；随 feelime_keyboard 一起备份/恢复。 */
 const val PREF_CANDIDATE_POSITIONS = "candidate_positions"
 private const val MAX_CANDIDATE_POSITIONS = 1000
+/** 是否显示字母键区（默认开）：关闭后键盘只保留候选条与底行，长按菜单可再开启。 */
+const val PREF_SHOW_LETTERS = "show_letters"
 /** 设置页改动「关闭调频」后通知 IME 重载 librime 补丁。 */
 const val ACTION_CLOSE_FREQ_CHANGED = "com.feelime.ime.ACTION_CLOSE_FREQ_CHANGED"
 const val PREF_KEY_SHADOW = "key_shadow"
@@ -433,6 +435,11 @@ fun readHideKeyHidden(context: Context): Boolean =
 fun readCloseFreq(context: Context): Boolean =
     context.getSharedPreferences(KEYBOARD_PREFS_FILE, Context.MODE_PRIVATE)
         .getBoolean(PREF_CLOSE_FREQ, true)
+
+/** 字母键区显示开关（默认开＝显示完整字母区）。 */
+fun readShowLetters(context: Context): Boolean =
+    context.getSharedPreferences(KEYBOARD_PREFS_FILE, Context.MODE_PRIVATE)
+        .getBoolean(PREF_SHOW_LETTERS, true)
 
 /** 手动候选位置表真相源：坏值当空表。 */
 fun readCandidatePositions(context: Context): JSONObject {

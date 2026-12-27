@@ -516,7 +516,9 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
         "已清空笔迹": "Ink cleared",
         "手写模型未就绪": "Handwriting model not ready",
         "手写识别失败": "Handwriting recognition failed",
-        "手写": "Handwriting"
+        "手写": "Handwriting",
+        "隐藏字母区": "Hide letter keys",
+        "显示字母区": "Show letter keys"
 };
     function t(source, ...values) {
         const pattern = uiLocale === 'en' ? (UI_EN[source] || source) : source;
@@ -535,7 +537,10 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
         });
     }
 
-    const KEYBOARD_VERSION = '3.76.36';
+    const KEYBOARD_VERSION = '3.76.43';
+    // 光标工具按住连发：按下后先等初始延迟，再按固定节拍连续移动光标。
+    const CURSOR_HOLD_DELAY_MS = 350;
+    const CURSOR_REPEAT_MS = 80;
     const isShortCode = text => /^[0-9]{1,6}$/.test(text);
     const PAIR_OPEN_SYMBOLS = new Set(['(', '（', '[', '【', '{', '《', '「', '『']);
     // #39-12 收口：整屏级互斥视图注册表（单一事实源）。统计浮层、
@@ -1989,6 +1994,9 @@ const TOOLBAR_DEFAULT = { left: ['ctrl', 'ime'], right: ['clipboard', 'favorites
             // 候选条空态的方向键工具：Shift + 左右上下，复用编辑面板的
             // 光标通道；Shift 是 toggle（与工具栏「选择」同语义）。
             this.candidateCursorSelecting = false;
+            // 光标条 Shift 键宽度（px，默认 38）：设置→输入→键盘手感可调，
+            // hello 下发后写 --cursor-shift-width CSS 变量，不改键盘高度。
+            this.cursorShiftWidth = 38;
             // 收起键落点（left/right，默认 left）：hello 下发，设置页切换。
             this.hideSide = 'left';
             // 隐藏键盘收回按钮开关（默认开）：开启后隐藏 #hide，靠系统返回键收键盘。
@@ -2002,6 +2010,10 @@ const TOOLBAR_DEFAULT = { left: ['ctrl', 'ime'], right: ['clipboard', 'favorites
             // 长按移动候选位置（pref 持久化，hello 下发）：
             // key = "<mode>|<code>|<text>"，value = 0 基目标位次。
             this.candidatePositions = {};
+            // 显示字母键区（默认开）：关闭后只保留候选条与底行，
+            // 原生同步收紧 IME 窗口高度；长按菜单可随时再开启。
+            // 不叫 showLetters——原型已有 showLetters() 切回字母层的方法。
+            this.lettersVisible = true;
             // 色彩模式（auto/light/dark）：真相源是 native pref theme_mode，
             // hello 下发、tile 循环上报。AGENTS.md「设置不走 localStorage」。
             this.themeMode = 'auto';
@@ -2254,11 +2266,15 @@ const TOOLBAR_DEFAULT = { left: ['ctrl', 'ime'], right: ['clipboard', 'favorites
                 this.finishPopupTouch(event, false);
                 // 页面先注销结束的手指；原键被替换时也不能留下可开层的记录。
                 for (const touch of event.changedTouches) this.pressById.delete(touch.identifier);
+                // 光标连发兜底：按住期间若按钮被重绘移出 DOM，按钮级
+                // touchend 收不到，这里统一停表，避免松手后仍连发。
+                this.stopCursorHold();
                 forgetPointers(event);
             }, { capture: true, passive: true });
             document.addEventListener('touchcancel', event => {
                 this.reconcileTouchSnapshot(event);
                 this.cancelTouchEvent(event);
+                this.stopCursorHold();
                 forgetPointers(event);
             }, { capture: true, passive: true });
             document.addEventListener('pointerup', event => pointers.delete(event.pointerId),
@@ -2377,19 +2393,14 @@ const TOOLBAR_DEFAULT = { left: ['ctrl', 'ime'], right: ['clipboard', 'favorites
             document.querySelectorAll('#sideGrid .side-key').forEach(key => {
                 const dir = key.getAttribute('data-side-cursor');
                 const action = key.getAttribute('data-side-action');
-                key.addEventListener('click', () => {
-                    if (dir) {
-                        this.call(() => {
-                            if (typeof Native.editorCursor !== 'function') return;
-                            Native.editorCursor(dir, this.token);
-                        });
-                    } else if (action) {
-                        this.call(() => {
-                            if (typeof Native.editorAction !== 'function') return;
-                            Native.editorAction(action, this.token);
-                        });
-                    }
-                });
+                if (dir) {
+                    this.bindCursorHold(key, () => this.sendCursorKey(dir));
+                } else if (action) {
+                    key.addEventListener('click', () => this.call(() => {
+                        if (typeof Native.editorAction !== 'function') return;
+                        Native.editorAction(action, this.token);
+                    }));
+                }
             });
             // Clipboard/favorites moved into the quick panel rows.
             // 面板打开时工具栏整条隐藏，这两颗只在面板关闭态可点
@@ -3065,6 +3076,7 @@ const TOOLBAR_DEFAULT = { left: ['ctrl', 'ime'], right: ['clipboard', 'favorites
         }
 
         renderMode() {
+            this.ensureHandwritingLetters();
             const config = MODES[this.mode] || MODES.direct;
             // CapsLock/Shift belong to the keyboard they were set
             // on - switching keyboards must not inherit them (and Chinese
@@ -4252,8 +4264,10 @@ const TOOLBAR_DEFAULT = { left: ['ctrl', 'ime'], right: ['clipboard', 'favorites
                     const mic = document.getElementById('mic');
                     if (mic) mic.hidden = true;
                 }
+                // 手写让位解除时不得覆盖「隐藏收回按钮」pref（真机曾见
+                // hideKeyHidden=true 仍把收起键翻出来）。
                 const hideBtn = document.getElementById('hide');
-                if (hideBtn) hideBtn.hidden = active;
+                if (hideBtn) hideBtn.hidden = active || this.hideKeyHidden;
             }
             return active;
         }
@@ -5576,6 +5590,7 @@ const TOOLBAR_DEFAULT = { left: ['ctrl', 'ime'], right: ['clipboard', 'favorites
         }
 
         cancelTouches() {
+            this.stopCursorHold();
             if (this.directFace) this.directFace.cancel();
             this.traceTouch('cancel-all');
             // v2 共用键面有自己的长按计时与触点表：收窗/失焦必须显式
@@ -9349,6 +9364,42 @@ const TOOLBAR_DEFAULT = { left: ['ctrl', 'ime'], right: ['clipboard', 'favorites
                 (this.mode === 'handwriting' && !!this.inkBarActive);
         }
 
+        /** 字母键区显隐（长按菜单开关）：只切 body class，由 CSS 藏掉
+         *  键区除底行外的行；原生收到 pref 后把窗口收紧到候选条+底行。 */
+        applyShowLetters() {
+            document.body.classList.toggle('letters-hidden', !this.lettersVisible);
+            // 紧凑窗口只有候选条 + 一行底行的高度：若当时停在数字/符号/
+            // 手写等替换层，整层会被裁出视口、底行恢复入口一起消失。
+            // 隐藏字母区时先回到主键盘层（T9/笔画由 CSS 只留 .t9-r4）。
+            if (!this.lettersVisible && this.keyLayer && this.keyLayer !== 'letters') {
+                this.showKeyLayer('letters');
+            }
+            this.applyHeight();
+        }
+
+        /** 隐藏字母区（紧凑 128dp 窗口，只留候选条 + 底行）与手写键面
+         *  互斥：手写板是整块弹性书写区，进手写必须恢复字母区显示，
+         *  否则布局溢出、底行连中英/模式菜单入口一起被裁出屏幕＝卡死。
+         *  切模式与 hello 下发两条路径都要过这道门。 */
+        ensureHandwritingLetters() {
+            if (this.mode !== 'handwriting' || this.lettersVisible) return false;
+            this.lettersVisible = true;
+            this.applyShowLetters();
+            if (typeof Native.setQuickPref === 'function') {
+                this.call(() => Native.setQuickPref('showLetters', '1', this.token));
+            }
+            return true;
+        }
+
+        /** 长按菜单「隐藏/显示字母区」：乐观切本地态并落盘，hello 回推对齐。 */
+        toggleLettersVisible() {
+            this.lettersVisible = !this.lettersVisible;
+            this.applyShowLetters();
+            if (typeof Native.setQuickPref === 'function') {
+                this.call(() => Native.setQuickPref('showLetters', this.lettersVisible ? '1' : '0', this.token));
+            }
+        }
+
         applyOneHand() {
             const level = Number(this.oneHand) || 0;
             // 记忆用过的侧（#38 直达切换）：开关键不再三档循环，单击
@@ -10161,12 +10212,20 @@ const TOOLBAR_DEFAULT = { left: ['ctrl', 'ime'], right: ['clipboard', 'favorites
             if (document.body.classList.contains('voice-first')) return;
             const view = document.getElementById('softKeyboard');
             const total = (view && view.clientHeight) || window.innerHeight;
+            const compact = !this.lettersVisible;
+            // 隐藏字母区时 IME 窗口被原生收紧到一行，行高仍须沿用完整
+            // 键盘的高度预算（否则底行会被压到 KB_ROW_MIN 32px）。
+            const fullBase = this.nativeStoredHeightCss > 0
+                ? this.nativeStoredHeightCss : (this.heightDefaultCss || 272);
+            const budgetTotal = compact
+                ? Math.max(total, fullBase + this.safeBottomPx() + this.bottomPadPx())
+                : total;
             const safe = this.floating ? 0 : this.safeBottomPx();
             // The user's bottom blank strip rides INSIDE the view (CSS
             // padding-bottom owns it); the row budget excludes it so rows
             // keep their height and the strip stays blank (mode-fallback §3).
             const pad = this.floating ? 0 : this.bottomPadPx();
-            const available = Math.max(0, total - safe - pad);
+            const available = Math.max(0, budgetTotal - safe - pad);
             const root = document.documentElement;
             if (root && root.style && typeof root.style.setProperty === 'function') {
                 root.style.setProperty('--kb-bottom-pad', pad + 'px');
@@ -10198,7 +10257,7 @@ const TOOLBAR_DEFAULT = { left: ['ctrl', 'ime'], right: ['clipboard', 'favorites
             // the derivation moved since the previous pass; layout settles,
             // the values stop moving and the cascade ends. (device gate:
             // --kb-row-h drifted 46→43→49 across a pad flip)
-            const signature = [total, pad, safe, rowHeight, this.landscape].join('/');
+            const signature = [total, pad, safe, rowHeight, this.landscape, compact].join('/');
             if (this._lastHeightSig !== undefined && signature !== this._lastHeightSig
                 && !this._heightConverging && typeof requestAnimationFrame === 'function') {
                 this._heightConverging = true;
@@ -10558,6 +10617,22 @@ const TOOLBAR_DEFAULT = { left: ['ctrl', 'ime'], right: ['clipboard', 'favorites
                 this.toggleSettingsPanel();
             });
             menu.append(settingsRow);
+            // 字母区显隐开关（2026-12-25）：关闭后只剩候选条与底行，
+            // 仍可长按底行的「拼/En」键重开本菜单恢复。
+            const lettersRow = document.createElement('button');
+            lettersRow.className = 'settings-entry';
+            lettersRow.dataset.lettersToggle = '1';
+            const lettersPrep = document.createElement('span');
+            lettersPrep.className = 'prep';
+            lettersPrep.textContent = 'Aa';
+            const lettersTitle = document.createElement('span');
+            lettersTitle.textContent = t(this.lettersVisible ? '隐藏字母区' : '显示字母区');
+            lettersRow.append(lettersPrep, lettersTitle);
+            lettersRow.addEventListener('click', () => {
+                this.closeModeMenu();
+                this.toggleLettersVisible();
+            });
+            menu.append(lettersRow);
             menu.scrollTop = 0; // scroll state must not leak between opens
             menu.classList.add('open');
             // ANCHOR-driven placement. Had the
@@ -11229,15 +11304,17 @@ const TOOLBAR_DEFAULT = { left: ['ctrl', 'ime'], right: ['clipboard', 'favorites
             this.maybeResumeCtrlView();
         }
 
-        /** 宿主光标四向：编辑面板、候选条空态方向键共用同一通道。
-         *  扩选态走 SHIFT+方向组合，普通态优先 editorCursor（与侧边条
-         *  同通道，终端 TYPE_NULL 亦兼容），旧壳回落无 meta 组合键。 */
+        /** 宿主光标四向：编辑面板、候选条空态方向键、单手侧边条共用同一通道。
+         *  每移动一步发一次按键触感（按住连发时按节拍逐步震，遵循按键振动
+         *  开关与强度档）；扩选态走 SHIFT+方向组合，普通态优先 editorCursor
+         *  （与侧边条同通道，终端 TYPE_NULL 亦兼容），旧壳回落无 meta 组合键。 */
         sendCursorKey(way, selecting = false) {
             const key = {
                 up: 'ArrowUp', down: 'ArrowDown',
                 left: 'ArrowLeft', right: 'ArrowRight',
             }[way];
             if (!key) return;
+            this.nativeKeyFeedback();
             if (selecting) {
                 this.sendCombo(['Shift', key]);
             } else if (typeof Native.editorCursor === 'function') {
@@ -11245,6 +11322,58 @@ const TOOLBAR_DEFAULT = { left: ['ctrl', 'ime'], right: ['clipboard', 'favorites
             } else {
                 this.sendCombo([key]);
             }
+        }
+
+        /** 给光标键绑「按住连发」：短按仍由 click 走一次（与既有触屏/
+         *  键盘/测试语义一致）；按住超过 CURSOR_HOLD_DELAY_MS 后按
+         *  CURSOR_REPEAT_MS 连续调用 action，松手即停，且压掉这次长按
+         *  抬起时浏览器补发的 click，避免末尾多移一格。
+         *  计时器挂在实例上（不挂在会被 replaceChildren 拆掉的按钮上），
+         *  由 stopCursorHold 统一收尾；DOM 重建、失焦、收起都不会漏停。 */
+        bindCursorHold(button, action) {
+            if (button._cursorHoldBound) return;
+            button._cursorHoldBound = true;
+            const start = () => {
+                if (this.cursorHold) this.stopCursorHold();
+                button._cursorHoldRepeatFired = false;
+                button.classList.add('active-touch');
+                const hold = { button, delay: null, repeat: null };
+                this.cursorHold = hold;
+                hold.delay = setTimeout(() => {
+                    if (this.cursorHold !== hold) return;
+                    button._cursorHoldRepeatFired = true;
+                    action();
+                    hold.repeat = setInterval(() => {
+                        if (this.cursorHold === hold) action();
+                    }, CURSOR_REPEAT_MS);
+                }, CURSOR_HOLD_DELAY_MS);
+            };
+            const stop = () => {
+                if (this.cursorHold && this.cursorHold.button === button) {
+                    this.stopCursorHold();
+                }
+            };
+            button.addEventListener('touchstart', start, { passive: true });
+            button.addEventListener('mousedown', start);
+            button.addEventListener('touchend', stop, { passive: true });
+            button.addEventListener('touchcancel', stop, { passive: true });
+            button.addEventListener('mouseup', stop);
+            button.addEventListener('mouseleave', stop);
+            button.addEventListener('click', () => {
+                const repeated = button._cursorHoldRepeatFired;
+                button._cursorHoldRepeatFired = false;
+                this.stopCursorHold();
+                if (!repeated) action();
+            });
+        }
+
+        stopCursorHold() {
+            const hold = this.cursorHold;
+            if (!hold) return;
+            clearTimeout(hold.delay);
+            clearInterval(hold.repeat);
+            if (hold.button) hold.button.classList.remove('active-touch');
+            this.cursorHold = null;
         }
 
         renderEditPanel() {
@@ -11291,10 +11420,11 @@ const TOOLBAR_DEFAULT = { left: ['ctrl', 'ime'], right: ['clipboard', 'favorites
                 const el = grid.querySelector(`[data-edit="${edit}"]`);
                 el.addEventListener('click', handler);
             };
-            bind('up', () => cursor('up'));
-            bind('down', () => cursor('down'));
-            bind('left', () => cursor('left'));
-            bind('right', () => cursor('right'));
+            // 编辑面板四向光标同样支持按住连发，与候选条方向键同通道。
+            for (const way of ['up', 'down', 'left', 'right']) {
+                this.bindCursorHold(grid.querySelector(`[data-edit="${way}"]`),
+                    () => cursor(way));
+            }
             // 行首/行尾：扩选态同样带 SHIFT（扩到行首/行尾）。
             bind('home', () => this.sendCombo(this.editSelecting ? ['Shift', 'Home'] : ['Home']));
             bind('end', () => this.sendCombo(this.editSelecting ? ['Shift', 'End'] : ['End']));
@@ -11325,41 +11455,39 @@ const TOOLBAR_DEFAULT = { left: ['ctrl', 'ime'], right: ['clipboard', 'favorites
         renderSettingsPanel(page = this.settingsPage) {
             const panel = document.getElementById('settingsPanel');
             panel.replaceChildren();
-            if (page) {
-                // The sub-page header rides the TOOLBAR (left:
-                // back + title, right: close) instead of its own row.
-                this.showSettingsPageBar(page === 'custom' ? t("定制按键") : '');
-            } else {
-                this.hideSettingsPageBar();
-            }
+            // 首页也提供 × 收起入口：F 键移入长按菜单后，快捷设置面板
+            // 独占键区，若没有关闭按钮，隐藏字母区紧凑态下打开面板就
+            // 无法回到键盘（连长按菜单入口也被 hideKeyLayers 藏掉）。
+            this.showSettingsPageBar(page === 'custom' ? t("定制按键") : '', !page);
             if (page === 'custom') this.renderCustomPage(panel);
             else this.renderSettingsHome(panel);
         }
 
-        /** Sub-page chrome lives in the candidate bar - a ‹ back
-         * button and the page title on the left, a close × on the right,
-         * same .tool pill styling as the rest of the toolbar; every regular
-         * tool hides while a sub-page is up (body.settings-page). */
-        showSettingsPageBar(title) {
+        /** 设置面板 chrome 住在候选条槽位：子页面左 ‹ + 标题、右 ×；
+         * 首页只留标题 + ×。面板打开时常规工具让位（body.settings-page）。 */
+        showSettingsPageBar(title, home = false) {
             const bar = document.getElementById('settingsPageBar');
             bar.replaceChildren();
-            const back = document.createElement('button');
-            back.className = 'tool';
-            back.textContent = '‹';
-            back.setAttribute('aria-label', t("返回设置首页"));
-            back.addEventListener('click', () => {
-                this.settingsPage = null;
-                this.renderSettingsPanel();
-            });
+            if (!home) {
+                const back = document.createElement('button');
+                back.className = 'tool';
+                back.textContent = '‹';
+                back.setAttribute('aria-label', t("返回设置首页"));
+                back.addEventListener('click', () => {
+                    this.settingsPage = null;
+                    this.renderSettingsPanel();
+                });
+                bar.append(back);
+            }
             const label = document.createElement('span');
             label.className = 'page-title';
-            label.textContent = title;
+            label.textContent = home ? t("快捷设置") : title;
             const close = document.createElement('button');
             close.className = 'tool';
             close.textContent = '×';
             close.setAttribute('aria-label', t("收起设置"));
             close.addEventListener('click', () => this.closeSettingsPanel());
-            bar.append(back, label, close);
+            bar.append(label, close);
             bar.hidden = false;
             document.body.classList.add('settings-page');
         }
@@ -13266,6 +13394,7 @@ const TOOLBAR_DEFAULT = { left: ['ctrl', 'ime'], right: ['clipboard', 'favorites
         renderCandidateCursorTools() {
             const bar = document.getElementById('candidates');
             if (!bar) return;
+            this.stopCursorHold();
             bar.classList.add('cursor-bar');
             bar.replaceChildren();
             const defs = [
@@ -13286,14 +13415,18 @@ const TOOLBAR_DEFAULT = { left: ['ctrl', 'ime'], right: ['clipboard', 'favorites
                 b.setAttribute('aria-label', t(aria));
                 b.setAttribute('data-i18n-aria-label', aria);
                 if (key === 'shift') b.setAttribute('aria-pressed', String(!!this.candidateCursorSelecting));
-                b.addEventListener('click', () => {
-                    if (key === 'shift') {
+                if (key === 'shift') {
+                    b.addEventListener('click', () => {
+                        this.nativeKeyFeedback();
                         this.candidateCursorSelecting = !this.candidateCursorSelecting;
                         this.renderCandidateCursorTools();
                         return;
-                    }
-                    this.sendCursorKey(key, this.candidateCursorSelecting);
-                });
+                    });
+                } else {
+                    // 按住方向键连续移动光标；短按仍只走一次 click。
+                    this.bindCursorHold(b,
+                        () => this.sendCursorKey(key, this.candidateCursorSelecting));
+                }
                 b.addEventListener('mousedown', event => event.preventDefault());
                 bar.append(b);
             }
@@ -13304,6 +13437,9 @@ const TOOLBAR_DEFAULT = { left: ['ctrl', 'ime'], right: ['clipboard', 'favorites
             // Variant replay bursts intermediate events: freeze the bar like
             // the grid (the replay's target echo repaints it).
             if (this.variantReplaying) return;
+            // 候选条重绘会拆掉旧的 [data-cursor-key] 按钮：在途按住连发
+            // 一并收尾，避免按钮消失后仍按旧方向连发。
+            this.stopCursorHold();
             this.renderClipboardSuggestion(state);
             // 手写（issue #28）：候选来自识别结果而非引擎池。整条自持——
             // 按键通道（退格/空格）的空引擎事件不得把未点选的识别候选
@@ -14976,6 +15112,12 @@ const TOOLBAR_DEFAULT = { left: ['ctrl', 'ime'], right: ['clipboard', 'favorites
                     this.pickOnceSuppressAssoc = false;
                 }
             }
+            // 光标条 Shift 宽度：旧 APK 无字段保持默认 38px。
+            const shiftWidth = Number(payload.cursorShiftWidth);
+            if (Number.isFinite(shiftWidth) && shiftWidth >= 38 && shiftWidth <= 160) {
+                this.cursorShiftWidth = shiftWidth;
+                document.documentElement.style.setProperty('--cursor-shift-width', shiftWidth + 'px');
+            }
             // 收起键位置：旧 APK 无字段保持默认 left。
             if (payload.hideSide === 'left' || payload.hideSide === 'right') {
                 this.hideSide = payload.hideSide;
@@ -15002,6 +15144,14 @@ const TOOLBAR_DEFAULT = { left: ['ctrl', 'ime'], right: ['clipboard', 'favorites
                     JSON.stringify(payload.candidatePositions);
                 this.candidatePositions = payload.candidatePositions;
                 if (changed) this.applyCandidatePositions();
+            }
+            // 字母键区开关（默认开）：旧 APK 无字段时保持显示。
+            if (typeof payload.showLetters === 'boolean') {
+                this.lettersVisible = payload.showLetters;
+                this.applyShowLetters();
+                // 存量 pref 里可能同时存着 showLetters=0 + handwriting，
+                // 启动即恢复字母区并回写，避免直接进紧凑态卡死。
+                this.ensureHandwritingLetters();
             }
             this.applyOneHand();
             this.applyBackground();
@@ -16297,8 +16447,10 @@ const TOOLBAR_DEFAULT = { left: ['ctrl', 'ime'], right: ['clipboard', 'favorites
             hideSide: keyboard.hideSide,
             hideKeyHidden: keyboard.hideKeyHidden,
             closeFreq: keyboard.closeFreq,
+            lettersVisible: keyboard.lettersVisible,
             candidateMoveCode: keyboard.candidateMoveCode(),
             candidateCursorSelecting: keyboard.candidateCursorSelecting,
+            cursorShiftWidth: keyboard.cursorShiftWidth,
             cursorTools: document.querySelectorAll('#candidates [data-cursor-key]').length,
             // #45 万象 / 键功能引导开关。
             wxSlashOn: keyboard.wxSlashOn,
