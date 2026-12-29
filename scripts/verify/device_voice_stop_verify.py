@@ -130,6 +130,22 @@ def inside_stop_case(command):
            text.startswith("PREFIX") and "monday" in text.lower() and "星期三" in text, repr(text))
 
 
+def selection_case(_command=None):
+    """Selection lock (3.76.44): a selected range freezes every input,
+    including voice, so the selected text is never overwritten."""
+    original = "ORIGINAL"
+    seed(original, selected=True)
+    point = shared.keyboard_point("#mic")
+    if not point:
+        raise RuntimeError("missing visible control: #mic")
+    d.tap(*point, wait=0.8)
+    after = state()
+    record("voice refuses to start while text is selected", not after.get("open"), str(after))
+    time.sleep(1.5)
+    text = d.field_text_retry() or ""
+    record("selected text stays intact when voice is requested", text == original, repr(text))
+
+
 def hold_case(command):
     seed("PREFIX")
     point = shared.keyboard_point("#spaceKey")
@@ -182,7 +198,7 @@ def main():
     for name, action in [
         ("inside", lambda: inside_stop_case(command)),
         ("cancel", lambda: cancel_case(command)),
-        ("selection", lambda: cancel_case(command, selected=True)),
+        ("selection", lambda: selection_case(command)),
         ("hold", lambda: hold_case(command)),
     ]:
         if args.case and args.case != name:

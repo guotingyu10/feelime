@@ -860,7 +860,8 @@ var __name = (target, value) => __defProp(target, "name", { value, configurable:
     "\u624B\u5199\u8BC6\u522B\u5931\u8D25": "Handwriting recognition failed",
     "\u624B\u5199": "Handwriting",
     "\u9690\u85CF\u5B57\u6BCD\u533A": "Hide letter keys",
-    "\u663E\u793A\u5B57\u6BCD\u533A": "Show letter keys"
+    "\u663E\u793A\u5B57\u6BCD\u533A": "Show letter keys",
+    "\u5DF2\u9009\u4E2D\u6587\u5B57\uFF0C\u8F93\u5165\u5DF2\u9501\u5B9A": "Text selected \u2014 input is locked"
   };
   function t(source, ...values) {
     const pattern = uiLocale === "en" ? UI_EN[source] || source : source;
@@ -879,7 +880,7 @@ var __name = (target, value) => __defProp(target, "name", { value, configurable:
     });
   }
   __name(translateStaticUi, "translateStaticUi");
-  const KEYBOARD_VERSION = "3.76.43";
+  const KEYBOARD_VERSION = "3.76.44";
   const CURSOR_HOLD_DELAY_MS = 350;
   const CURSOR_REPEAT_MS = 80;
   const isShortCode = /* @__PURE__ */ __name((text) => /^[0-9]{1,6}$/.test(text), "isShortCode");
@@ -2347,6 +2348,8 @@ var __name = (target, value) => __defProp(target, "name", { value, configurable:
       this.pickOncePending = false;
       this.pickOnceDiscarding = false;
       this.pickOnceSuppressAssoc = false;
+      this.selectionLocked = false;
+      this._selectionNoticeAt = -Infinity;
       this.candidateCursorSelecting = false;
       this.cursorShiftWidth = 38;
       this.hideSide = "left";
@@ -2660,6 +2663,7 @@ var __name = (target, value) => __defProp(target, "name", { value, configurable:
         }
       });
       document.getElementById("privatePaste").addEventListener("click", () => {
+        if (this.selectionBlocksInput()) return;
         if (!this.panelOpen || this.panelTab !== "clipboard" || this.editorSensitive || !this.hasPrivateClip || this.phraseCardOpen()) return;
         this.call(() => Native.pastePrivateClip(String(this.numericViewId), this.token));
         this.closePanel();
@@ -2885,6 +2889,7 @@ var __name = (target, value) => __defProp(target, "name", { value, configurable:
      *  （无组合）时，退格等效 × ——清联想恢复工具栏、不动编辑框；
      *  其余情况照旧走原生删除（回执透传给 #34 回滑恢复）。 */
     backspaceAction(hwSeq, hwGen) {
+      if (this.selectionBlocksInput()) return;
       if (this.addonPickEnabled() && this.composing) {
         const { prefix, segs, seps } = this.addonDisplaySegments();
         const picked = this.addonPicked();
@@ -2920,6 +2925,7 @@ var __name = (target, value) => __defProp(target, "name", { value, configurable:
       return this.isChineseMode() || this.mode === "flypy";
     }
     sendKey(key) {
+      if (this.selectionBlocksInput()) return;
       this.dismissClipboardSuggestion();
       const stickyArmed = this.ctrlView && this.sticky && Object.keys(this.sticky).some((name) => this.sticky[name]);
       if (stickyArmed) {
@@ -2948,6 +2954,7 @@ var __name = (target, value) => __defProp(target, "name", { value, configurable:
     }
     sendText(text) {
       if (!text) return;
+      if (this.selectionBlocksInput()) return;
       if (this.mode === "t9") text = this.applyCase(text).toLowerCase();
       else text = this.applyCase(text);
       if (this.pairedSymbols && !this.composing && this.pairedSet.has(text) && typeof Native.inputSymbol === "function") {
@@ -2973,6 +2980,7 @@ var __name = (target, value) => __defProp(target, "name", { value, configurable:
     sendSymbol(text, allowPair = true) {
       this.dismissClipboardSuggestion();
       if (!text) return;
+      if (this.selectionBlocksInput()) return;
       if (text === "/" && this.wxSlashOn && (this.mode === "pinyin" || this.mode === "double-pinyin")) {
         this.call(() => Native.key("/", this.token));
         if (this.shift) {
@@ -3065,6 +3073,7 @@ var __name = (target, value) => __defProp(target, "name", { value, configurable:
       window.addEventListener("resize", restore);
       mic.onpointerdown = (e) => {
         if (press || this.editorSensitive || this.voiceState === "stopping") return;
+        if (this.selectionBlocksInput()) return;
         mic.setPointerCapture(e.pointerId);
         const rect = mic.getBoundingClientRect();
         const p = press = {
@@ -3124,6 +3133,7 @@ var __name = (target, value) => __defProp(target, "name", { value, configurable:
     }
     toggleVoice() {
       if (!this.ready) return;
+      if (this.selectionBlocksInput()) return;
       if (this.voiceState === "listening" || this.voiceState === "loading") {
         this.requestVoiceStop(false);
       } else {
@@ -3351,7 +3361,11 @@ var __name = (target, value) => __defProp(target, "name", { value, configurable:
           }
           if (config.shift) {
             const separator = (this.langKeysTable() || {})["'"];
-            row.append(this.isChineseMode() && separator ? this.specialKey("sep", separator.t, () => this.runCustomCell(separator), "kb-wide-1_4 kb-mod sep") : this.isChineseMode() ? this.mode === "double-pinyin" && (dpScheme === "sogou" || dpScheme === "ziguang") ? this.specialKey("sep", "ing", () => this.call(() => Native.key(";", this.token)), "kb-wide-1_4 kb-mod sep") : this.specialKey("sep", t("\u5206\u8BCD"), () => this.call(() => Native.key("'", this.token)), "kb-wide-1_4 kb-mod sep") : this.specialKey("shift", ICONS.shift, () => this.toggleShift(), "kb-wide-1_4 kb-mod shift", "lock"));
+            row.append(this.isChineseMode() && separator ? this.specialKey("sep", separator.t, () => this.runCustomCell(separator), "kb-wide-1_4 kb-mod sep") : this.isChineseMode() ? this.mode === "double-pinyin" && (dpScheme === "sogou" || dpScheme === "ziguang") ? this.specialKey("sep", "ing", () => {
+              if (!this.selectionBlocksInput()) this.call(() => Native.key(";", this.token));
+            }, "kb-wide-1_4 kb-mod sep") : this.specialKey("sep", t("\u5206\u8BCD"), () => {
+              if (!this.selectionBlocksInput()) this.call(() => Native.key("'", this.token));
+            }, "kb-wide-1_4 kb-mod sep") : this.specialKey("shift", ICONS.shift, () => this.toggleShift(), "kb-wide-1_4 kb-mod shift", "lock"));
           }
           if (grouped) {
             config.keys.forEach((entry) => {
@@ -3631,6 +3645,7 @@ var __name = (target, value) => __defProp(target, "name", { value, configurable:
      * 候选，回声收掉组合后 commitText 直发全角标点；空闲态照旧发
      * ASCII 走引擎 punctuator 转全角。 */
     enginePunct(ascii, hwSeq, hwGen) {
+      if (this.selectionBlocksInput()) return;
       const fullwidth = ascii === "," ? "\uFF0C" : "\u3002";
       if (hwSeq !== void 0 && hwSeq !== null && !this.composing) {
         this.call(() => typeof Native.hwKeyChar === "function" ? Native.hwKeyChar(ascii, hwSeq, hwGen, this.token) : this.sendText(ascii));
@@ -3659,6 +3674,7 @@ var __name = (target, value) => __defProp(target, "name", { value, configurable:
     strokeActivate(digit) {
       const def = STROKE_KEYS[digit];
       if (!def) return;
+      if (this.selectionBlocksInput()) return;
       if (digit === "6" && this.composing && ((this.lastRawInput || "").includes("*") || this.wildcardInFlight)) {
         this.showToast(t("\u901A\u914D\u7B26\u53EA\u80FD\u7528\u4E00\u4E2A"));
         return;
@@ -4166,6 +4182,7 @@ var __name = (target, value) => __defProp(target, "name", { value, configurable:
      * 清笔迹同时撤掉互斥态 → 工具栏恢复（wetype 同款：上屏后回
      * 工具栏，继续写再进候选态）。 */
     commitInkCandidate(candidate) {
+      if (this.selectionBlocksInput()) return;
       if (typeof Native.commitAssoc === "function") {
         this.call(() => Native.commitAssoc(candidate.text, this.token));
       } else {
@@ -4211,7 +4228,10 @@ var __name = (target, value) => __defProp(target, "name", { value, configurable:
       group.className = "t9-group";
       group.textContent = groupLabel ? groupLabel.toUpperCase() : (LAYOUTS.t9.alts[digit] || "").toUpperCase();
       button.append(hint, sup, group);
-      button.addEventListener("click", () => this.call(() => Native.key(digit, this.token)));
+      button.addEventListener("click", () => {
+        if (this.selectionBlocksInput()) return;
+        this.call(() => Native.key(digit, this.token));
+      });
       this.bindTouch(button);
       return button;
     }
@@ -4498,6 +4518,7 @@ var __name = (target, value) => __defProp(target, "name", { value, configurable:
      * T9/笔画组合中=选池头候选，其余走 Native.enter。提取自原
      * click 回调，行为零变化。 */
     enterAction(hwSeq, hwGen) {
+      if (this.selectionBlocksInput()) return;
       if ((this.mode === "t9" || this.mode === "stroke") && this.composing) {
         const candidate = (this.expandCandidates || []).find((item) => !String(item.id).startsWith("alt:"));
         if (candidate) {
@@ -4646,6 +4667,9 @@ var __name = (target, value) => __defProp(target, "name", { value, configurable:
     /** 直出动作结算：文字提交/退格/回车/宿主能力键。 */
     runDirectAction(action, context) {
       if (!action || action.type === "none") return { status: "unbound" };
+      if (action.type !== "system" && this.selectionBlocksInput()) {
+        return { status: "noChange" };
+      }
       if (action.type === "sequence") {
         this.customChainQueue.push(action.steps);
         this.pumpCustomChain();
@@ -4846,6 +4870,7 @@ var __name = (target, value) => __defProp(target, "name", { value, configurable:
      * 无组合直发 space。提取自原 click 回调，行为零变化
      * （软键盘既有 mock 全量回归即证明）。 */
     spaceAction(hwSeq, hwGen) {
+      if (this.selectionBlocksInput()) return;
       if (this.mode === "handwriting" && (this.inkCandidates || []).length) {
         this.commitInkCandidate(this.inkCandidates[0]);
         return;
@@ -4924,6 +4949,7 @@ var __name = (target, value) => __defProp(target, "name", { value, configurable:
     }
     /** 普通空格和声明式空格共用长按偏好与语音生命周期。 */
     beginSpaceHold() {
+      if (this.selectionBlocksInput()) return null;
       const action = this.spaceHoldTap;
       if (!this.ready || !this.token || action === "none") return null;
       if (action !== "voice") {
@@ -7312,6 +7338,7 @@ var __name = (target, value) => __defProp(target, "name", { value, configurable:
     /** [edit:x] 执行：原生 action 优先（与编辑工具栏同通道），无原生
      *  action 的（undo/redo/光标类）发等价组合键。 */
     runEditStep(op) {
+      if ((op === "cut" || op === "paste" || op === "clear") && this.selectionBlocksInput()) return;
       const native = { cut: 1, copy: 1, paste: 1, selectAll: 1 }[op];
       if (native) {
         if (typeof Native.editorAction !== "function") {
@@ -10027,6 +10054,7 @@ var __name = (target, value) => __defProp(target, "name", { value, configurable:
     insertCalculator(withExpression = false) {
       const value = this.calculatorValue;
       if (!value || value.error) return;
+      if (this.selectionBlocksInput()) return;
       this.commitCalculatorGesture();
       const text = withExpression ? window.FeelimeCalculator.formatExpression(this.calculatorExpr) + (value.approximate ? " \u2248 " : " = ") + value.result.replace("e", " e") : value.result;
       this.closeCalculator();
@@ -11046,6 +11074,7 @@ var __name = (target, value) => __defProp(target, "name", { value, configurable:
      * composition alive - pick é on "ete" and it becomes "éte",
      * still composing (iOS-style, via the atomic setComposition). */
     choosePoolCandidate(candidate, hwSeq, hwGen) {
+      if (this.selectionBlocksInput()) return;
       if (this.mode === "french" && this.caseMode && this.composing && candidate && !String(candidate.id).startsWith("alt:")) {
         const text = this.caseifyText(candidate.text);
         if (text !== candidate.text) {
@@ -11810,6 +11839,7 @@ var __name = (target, value) => __defProp(target, "name", { value, configurable:
       button.setAttribute("aria-label", t("\u7C98\u8D34\u65B0\u590D\u5236\u5185\u5BB9"));
       button.addEventListener("mousedown", (event) => event.preventDefault());
       button.addEventListener("click", () => {
+        if (this.selectionBlocksInput()) return;
         this.dismissClipboardSuggestion();
         if (byId) this.call(() => Native.pasteClipboardItem(item.id, this.token));
         else this.pastePanelText(item.text, isShortCode(item.text));
@@ -12153,6 +12183,7 @@ var __name = (target, value) => __defProp(target, "name", { value, configurable:
         cell.className = "kaomoji-cell";
         cell.textContent = text;
         cell.addEventListener("click", () => {
+          if (this.selectionBlocksInput()) return;
           if (this.phraseCardOpen()) {
             this.fillPhraseCardFromPanel(text);
             return;
@@ -12239,6 +12270,7 @@ var __name = (target, value) => __defProp(target, "name", { value, configurable:
     inputSelectedClips(typewrite) {
       var _a;
       if (!((_a = this.selectedClips) == null ? void 0 : _a.size)) return;
+      if (this.selectionBlocksInput()) return;
       this.armClipDelete(false);
       const text = Array.from(this.selectedClips.values()).join("\n");
       if (text.length > 2 * this.clipboardPasteLimit || [...text].length > this.clipboardPasteLimit) {
@@ -12248,6 +12280,7 @@ var __name = (target, value) => __defProp(target, "name", { value, configurable:
       this.closePanel();
     }
     pastePanelText(text, typewrite) {
+      if (this.selectionBlocksInput()) return;
       this.call(() => {
         if (typewrite && typeof Native.typewriteText === "function") Native.typewriteText(text, this.token);
         else if (typeof Native.pasteText === "function") Native.pasteText(text, this.token);
@@ -13188,6 +13221,9 @@ var __name = (target, value) => __defProp(target, "name", { value, configurable:
           this.pickOnceSuppressAssoc = false;
         }
       }
+      if (typeof payload.selectionLocked === "boolean") {
+        this.onSelectionLock(payload.selectionLocked);
+      }
       const shiftWidth = Number(payload.cursorShiftWidth);
       if (Number.isFinite(shiftWidth) && shiftWidth >= 38 && shiftWidth <= 160) {
         this.cursorShiftWidth = shiftWidth;
@@ -13653,6 +13689,7 @@ var __name = (target, value) => __defProp(target, "name", { value, configurable:
     }
     /** 联想词点击：原生写入编辑器并推下一轮联想（连续联想）。 */
     commitAssocWord(word) {
+      if (this.selectionBlocksInput()) return;
       this.assocWords = [];
       this.renderCandidates(this.lastEngineState || {});
       if (typeof Native !== "undefined" && typeof Native.commitAssoc === "function") {
@@ -13910,6 +13947,32 @@ var __name = (target, value) => __defProp(target, "name", { value, configurable:
       clearTimeout(this._keyNoteTimer);
       this._keyNoteTimer = setTimeout(() => tip.remove(), this.noticeDuration(tip, 1600));
     }
+    /** 选中文字保护（原生选区非折叠时锁定输入，防移动端误触把选中
+     *  文字替换/删除）。输入入口据此拦下请求并提示；光标移动/复制/
+     *  收起键盘不受影响。 */
+    selectionBlocksInput() {
+      if (!this.selectionLocked) return false;
+      this.notifySelectionBlocked();
+      return true;
+    }
+    notifySelectionBlocked() {
+      const now = Date.now();
+      if (now - (this._selectionNoticeAt || 0) < 400) return;
+      this._selectionNoticeAt = now;
+      this.showToast(t("\u5DF2\u9009\u4E2D\u6587\u5B57\uFF0C\u8F93\u5165\u5DF2\u9501\u5B9A"));
+    }
+    onSelectionLock(locked) {
+      const next = !!locked;
+      if (next === this.selectionLocked) return;
+      this.selectionLocked = next;
+      document.body.classList.toggle("selection-locked", next);
+      if (next) {
+        this.pickOncePending = false;
+        this.pickOnceDiscarding = false;
+        this.pickOnceSuppressAssoc = false;
+        this.notifySelectionBlocked();
+      }
+    }
     showToast(message) {
       const toast = document.getElementById("toast");
       toast.textContent = message;
@@ -14063,6 +14126,8 @@ var __name = (target, value) => __defProp(target, "name", { value, configurable:
     onVoiceLevel: /* @__PURE__ */ __name((level) => keyboard.onVoiceLevel(level), "onVoiceLevel"),
     onInkCandidates: /* @__PURE__ */ __name((payload) => keyboard.onInkCandidates(payload), "onInkCandidates"),
     onEditorInfo: /* @__PURE__ */ __name((payload) => keyboard.onEditorInfo(payload), "onEditorInfo"),
+    // 选中文字保护：native 选区非折叠/折叠切换（输入锁定开关）。
+    onSelectionLock: /* @__PURE__ */ __name((locked) => keyboard.onSelectionLock(locked), "onSelectionLock"),
     cancelTouches: /* @__PURE__ */ __name(() => keyboard.cancelTouches(), "cancelTouches"),
     // #H 硬件键盘：native 全认领后的注入入口（design §1/§4.1）。
     hwKey: /* @__PURE__ */ __name((kind, value, gen) => keyboard.hwEnqueue(kind, value, gen), "hwKey"),
@@ -14180,6 +14245,7 @@ var __name = (target, value) => __defProp(target, "name", { value, configurable:
       candidateMoveCode: keyboard.candidateMoveCode(),
       candidateCursorSelecting: keyboard.candidateCursorSelecting,
       cursorShiftWidth: keyboard.cursorShiftWidth,
+      selectionLocked: keyboard.selectionLocked,
       cursorTools: document.querySelectorAll("#candidates [data-cursor-key]").length,
       // #45 万象 / 键功能引导开关。
       wxSlashOn: keyboard.wxSlashOn,

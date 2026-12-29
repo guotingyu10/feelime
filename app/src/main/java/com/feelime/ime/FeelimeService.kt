@@ -232,6 +232,7 @@ class FeelimeService : InputMethodService(), AsrEngine.Listener, InkEngineListen
                 currentInputConnection?.finishComposingText()
             },
             commitGrapheme = { grapheme ->
+                if (isSelectionLocked()) return@ClipboardTypewriter false
                 val ic = currentInputConnection ?: return@ClipboardTypewriter false
                 ic.commitText(grapheme, 1)
             },
@@ -439,13 +440,19 @@ class FeelimeService : InputMethodService(), AsrEngine.Listener, InkEngineListen
     private var panelRouteGeneration = 0L
     private var panelSession = 0
     private var pendingPanelSelection: Triple<Int, Int, Int>? = null
-    private var hostSelectionStart = -1
+    // 选中文字保护：@Volatile 供桥线程的同步门闸（backspaceN/backspaceRestoreOne）
+    // 读取选中态；写入都在主线程。
+    @Volatile private var hostSelectionStart = -1
     /** #94 选区变化序号（主线程单调递增）：选区 A→B→A 回到同坐标也
      *  能被察觉——异步选区查询的回包要坐标+序号都与锚点一致才接受
      *  结果（codex 复审 P1：首尾坐标相等挡不住 ABA）。 */
     private var hostSelectionSeq = 0L
     private var editorActionGeneration = 0L
-    private var hostSelectionEnd = -1
+    @Volatile private var hostSelectionEnd = -1
+    /** 已推送给键盘页的选区锁定状态（只在主线程读写）。 */
+    private var selectionLockNotified = false
+    /** 选中态拒输入提示的节流时间戳（elapsedRealtime；桥线程也会读）。 */
+    @Volatile private var lastSelectionBlockNoticeAt = 0L
 
     // Bridge handshake state (design section 5.3). A fresh random token is
     // minted per page load; every call must carry the live token.
@@ -1032,7 +1039,7 @@ class FeelimeService : InputMethodService(), AsrEngine.Listener, InkEngineListen
         // 模型在首次识别时后台懒加载。
         // 手写引擎统一为 ochwpro（issue #84：Melnyk-Net 2026-11-04 退役）。
         handwritingEngine = OchwproEngine(applicationContext, this)
-        editorPort = InputConnectionEditorPort(this)
+        editorPort = InputConnectionEditorPort(this) { isSelectionLocked() }
         clipboardStore = com.feelime.ime.panel.ClipboardStore(applicationContext)
         favoritesStore = com.feelime.ime.panel.FavoritesStore(applicationContext)
         // A capture that actually persisted (listener copy or focus
@@ -1957,6 +1964,8 @@ class FeelimeService : InputMethodService(), AsrEngine.Listener, InkEngineListen
         )
         // 编辑器切换，上一字段末尾的联想词失效（association.md §3）。
         clearAssociation()
+        // 新编辑器的初始选区可能本身就是非折叠选区（如全选后切框）。
+        syncSelectionLock()
         main.post { pushEditorInfo() }
     }
 
@@ -2013,6 +2022,77 @@ class FeelimeService : InputMethodService(), AsrEngine.Listener, InkEngineListen
         // #94：只在跟踪值真的变化时递增（hostSelectionSeq 见声明处注释）。
         if (hostSelectionStart != prevSelStart || hostSelectionEnd != prevSelEnd) {
             hostSelectionSeq += 1
+        }
+        // 选中文字保护：选区在折叠/非折叠之间变化即同步锁定态（清组合 + 通知键盘页）。
+        syncSelectionLock()
+    }
+
+    /**
+     * 选中文字保护（移动端防误触）：编辑框存在非折叠选区时禁止一切改写
+     * 内容的输入，防止误触键盘把选中文字替换/删除；光标移动/复制/收起
+     * 键盘不受影响。判定见 [com.feelime.ime.engine.SelectionLock]。
+     */
+    private fun isSelectionLocked(): Boolean =
+        com.feelime.ime.engine.SelectionLock.isLocked(
+            hostSelectionStart, hostSelectionEnd, panelInputActive,
+        )
+
+    /** 控制层组合键（keyEvent 桥）在选中态是否拦截：只放行光标/复制类。 */
+    private fun isSelectionKeyBlocked(keyCode: Int, metaState: Int): Boolean {
+        if (!isSelectionLocked()) return false
+        val ctrl = metaState and (KeyEvent.META_CTRL_ON or KeyEvent.META_CTRL_LEFT_ON) != 0
+        val altOrMeta = metaState and (
+            KeyEvent.META_ALT_ON or KeyEvent.META_ALT_LEFT_ON or
+                KeyEvent.META_META_ON or KeyEvent.META_META_LEFT_ON
+            ) != 0
+        return !com.feelime.ime.engine.SelectionLock.allowsKey(keyCode, ctrl, altOrMeta)
+    }
+
+    /** 物理硬键在选中态的放行判定：修饰键本身、方向/翻页/Esc 与
+     *  Ctrl+C/Ctrl+A 放行；字符、删除、回车、空格、粘贴等一律吞掉。 */
+    private fun hwSelectionAllows(event: KeyEvent): Boolean {
+        when (event.keyCode) {
+            KeyEvent.KEYCODE_SHIFT_LEFT, KeyEvent.KEYCODE_SHIFT_RIGHT,
+            KeyEvent.KEYCODE_CTRL_LEFT, KeyEvent.KEYCODE_CTRL_RIGHT,
+            KeyEvent.KEYCODE_ALT_LEFT, KeyEvent.KEYCODE_ALT_RIGHT,
+            KeyEvent.KEYCODE_META_LEFT, KeyEvent.KEYCODE_META_RIGHT,
+            -> return true
+        }
+        return com.feelime.ime.engine.SelectionLock.allowsKey(
+            event.keyCode,
+            event.isCtrlPressed,
+            event.isAltPressed || event.isMetaPressed,
+        )
+    }
+
+    /** 选区锁定状态变化时：清掉未上屏的组合缓冲并通知键盘页
+     *  （hello 自带当前值；键盘页未就绪时由 hello 兜底）。 */
+    private fun syncSelectionLock() {
+        val locked = isSelectionLocked()
+        if (locked == selectionLockNotified) return
+        selectionLockNotified = locked
+        if (locked && ::coordinator.isInitialized && coordinator.composingLive) {
+            // 选中文字后旧组合词不再可上屏：只清引擎缓冲与键盘 UI，不碰编辑器。
+            coordinator.clearComposing(scrubEditor = false)
+        }
+        Diagnostics.log("selection", "locked=$locked")
+        if (pageReady) {
+            evaluate("window.Feelime && window.Feelime.onSelectionLock && window.Feelime.onSelectionLock($locked)")
+        }
+    }
+
+    /** 选中态拒输入的用户反馈：键盘页有 toast 通道走它，否则原生 Toast。
+     *  800ms 节流，长按连发不刷屏。 */
+    private fun notifySelectionInputBlocked() {
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (now - lastSelectionBlockNoticeAt < 800) return
+        lastSelectionBlockNoticeAt = now
+        Diagnostics.log("selection", "inputBlocked")
+        val message = com.feelime.ime.t(applicationContext, "已选中文字，输入已锁定", "Text selected — input is locked")
+        if (pageReady) {
+            evaluate("window.Feelime && window.Feelime.showToast && window.Felime.showToast(${JSONObject.quote(message)})")
+        } else {
+            android.widget.Toast.makeText(applicationContext, message, android.widget.Toast.LENGTH_SHORT).show()
         }
     }
 
@@ -3140,6 +3220,15 @@ class FeelimeService : InputMethodService(), AsrEngine.Listener, InkEngineListen
             }
         }
         val ownershipKey = hwOwnershipKey(event)
+        // 选中文字保护：文本/编辑类硬键吞掉（方向/复制等放行），防止外接
+        // 键盘在选中态替换文字。归属登记 consumed 让 repeat/UP 一并被消费。
+        if (!hwKeyOwnership.containsKey(ownershipKey) && isSelectionLocked() &&
+            !hwSelectionAllows(event)
+        ) {
+            hwKeyOwnership[ownershipKey] = "consumed"
+            if (event.repeatCount == 0) notifySelectionInputBlocked()
+            return true
+        }
         // 归属延续（codex P1-2）：同次按压的 repeat 按首次类别执行——
         // meta/ready/mode 中途变化不换语义。containsKey 区分「未记录」
         // 与「已决定放行」（null 值）——放行记录同样延续放行。
@@ -3455,6 +3544,8 @@ class FeelimeService : InputMethodService(), AsrEngine.Listener, InkEngineListen
             .put("toastMs", readToastMs(this))
             .put("deleteToast", readDeleteToast(this))
             .put("pickOnce", readPickOnce(this))
+            // 选中文字保护：当前编辑框是否处于选中态（输入锁定，键盘页提示）。
+            .put("selectionLocked", isSelectionLocked())
             .put("hideSide", readHideSide(this))
             .put("hideKeyHidden", readHideKeyHidden(this))
             .put("disabledCandidates", JSONArray().apply {
@@ -3783,6 +3874,11 @@ class FeelimeService : InputMethodService(), AsrEngine.Listener, InkEngineListen
     }
 
     private fun renderVoiceText(session: VoiceSession) {
+        // 选中文字保护：选中态不允许语音改写/替换选区。
+        if (isSelectionLocked()) {
+            composing = false
+            return
+        }
         if (!session.streamToEditor) {
             // Unknown non-empty selections are deliberately buffered. The
             // normal stop commits into the still-live selection; cancellation
@@ -3812,6 +3908,8 @@ class FeelimeService : InputMethodService(), AsrEngine.Listener, InkEngineListen
     }
 
     private fun commitVoiceSession(session: VoiceSession) {
+        // 选中文字保护：选中态不把语音结果写入编辑框。
+        if (isSelectionLocked()) return
         if (session.text.isBlank()) {
             // A recognizer may retract a partial without producing a final.
             // If that partial had replaced a selection, restore it before
@@ -3836,6 +3934,8 @@ class FeelimeService : InputMethodService(), AsrEngine.Listener, InkEngineListen
     }
 
     private fun rollbackVoiceSession(session: VoiceSession) {
+        // 选中文字保护：选中态不触碰编辑框（回滚会改写选区）。
+        if (isSelectionLocked()) return
         if (!session.streamToEditor || !session.composingApplied) return
         val connection = currentInputConnection ?: return
         coordinator.onUntrackedEditorMutation()
@@ -4035,11 +4135,11 @@ class FeelimeService : InputMethodService(), AsrEngine.Listener, InkEngineListen
         }
 
         @JavascriptInterface
-        fun key(char: String, token: String) = guarded(token, limited = false) {
+        fun key(char: String, token: String) = guardedInput(token, limited = false) {
             stopTypewriterForUserAction()
             if (char.length > MAX_JSON_CHARS || char.codePointCount(0, char.length) != 1) {
                 rejectedCalls += 1
-                return@guarded
+                return@guardedInput
             }
             // 目录内的左符号走 key 通道=键盘侧成对门闸没放行（组合中或
             // 开关状态不同步）。留痕，方便对现场（2026-11-20）。
@@ -4059,17 +4159,17 @@ class FeelimeService : InputMethodService(), AsrEngine.Listener, InkEngineListen
          *  guarded 是 onMain 异步，桥无法同步回执——绑定靠 coordinator
          *  的 hwTag 机制（pendingHwTag 捕获进事件闭包）。 */
         @JavascriptInterface
-        fun hwKeyChar(char: String, seq: Long, gen: Long, token: String) = guarded(token, limited = false) {
+        fun hwKeyChar(char: String, seq: Long, gen: Long, token: String) = guardedInput(token, limited = false) {
             if (char.length > MAX_JSON_CHARS || char.codePointCount(0, char.length) != 1) {
                 rejectedCalls += 1
-                return@guarded
+                return@guardedInput
             }
             // #H 会话终检（design §5.1，codex 评审 P1-1）：gen 失配=跨
             // 编辑器的迟到请求，丢弃（coordinator stamp 挡不住未 dispatch
             // 的在途桥调用——后者会拿到新 stamp）。
             if (gen != hwInputGeneration) {
                 Diagnostics.log("hwkey", "staleGen bridge=hwKeyChar gen=$gen")
-                return@guarded
+                return@guardedInput
             }
             InputStats.recordKeystroke(applicationContext)
             // 硬键接管与配置回调赛跑：会话仍是外挂 schema（分组代表码
@@ -4083,7 +4183,7 @@ class FeelimeService : InputMethodService(), AsrEngine.Listener, InkEngineListen
             ) {
                 Diagnostics.log("hwkey", "charOnAddonSession literal")
                 coordinator.pasteExternal(char)
-                return@guarded
+                return@guardedInput
             }
             coordinator.hwTag(seq) { coordinator.key(char.codePointAt(0), hw = true) }
         }
@@ -4092,30 +4192,30 @@ class FeelimeService : InputMethodService(), AsrEngine.Listener, InkEngineListen
          *  backspace() 同构（软硬 action 同一 JS 函数，仅桥通道分野），
          *  各带 seq 水位号。 */
         @JavascriptInterface
-        fun hwSpace(seq: Long, gen: Long, token: String) = guarded(token, limited = false) {
+        fun hwSpace(seq: Long, gen: Long, token: String) = guardedInput(token, limited = false) {
             if (gen != hwInputGeneration) {
                 Diagnostics.log("hwkey", "staleGen bridge=hwSpace gen=$gen")
-                return@guarded
+                return@guardedInput
             }
             InputStats.recordKeystroke(applicationContext)
             coordinator.hwTag(seq) { coordinator.space() }
         }
 
         @JavascriptInterface
-        fun hwEnter(seq: Long, gen: Long, token: String) = guarded(token, limited = false) {
+        fun hwEnter(seq: Long, gen: Long, token: String) = guardedInput(token, limited = false) {
             if (gen != hwInputGeneration) {
                 Diagnostics.log("hwkey", "staleGen bridge=hwEnter gen=$gen")
-                return@guarded
+                return@guardedInput
             }
             InputStats.recordKeystroke(applicationContext)
             coordinator.hwTag(seq) { coordinator.enterRaw() }
         }
 
         @JavascriptInterface
-        fun hwBackspace(seq: Long, gen: Long, token: String) = guarded(token, limited = true) {
+        fun hwBackspace(seq: Long, gen: Long, token: String) = guardedInput(token, limited = true) {
             if (gen != hwInputGeneration) {
                 Diagnostics.log("hwkey", "staleGen bridge=hwBackspace gen=$gen")
-                return@guarded
+                return@guardedInput
             }
             InputStats.recordKeystroke(applicationContext)
             coordinator.hwTag(seq) { coordinator.backspace() }
@@ -4142,14 +4242,14 @@ class FeelimeService : InputMethodService(), AsrEngine.Listener, InkEngineListen
          *  身份，JS 侧检查与主线程执行之间跨编辑器会漏（复查在原生
          *  执行处才作数）。软键盘路径不受影响（仍走 commitText）。 */
         @JavascriptInterface
-        fun hwCommit(text: String, gen: Long, token: String) = guarded(token, limited = false) {
+        fun hwCommit(text: String, gen: Long, token: String) = guardedInput(token, limited = false) {
             if (text.isEmpty() || text.length > MAX_JSON_CHARS) {
                 rejectedCalls += 1
-                return@guarded
+                return@guardedInput
             }
             if (gen != hwInputGeneration) {
                 Diagnostics.log("hwkey", "staleGen bridge=hwCommit gen=$gen")
-                return@guarded
+                return@guardedInput
             }
             // 与 JS 桥 commitText 同执行体（pasteExternal；#41 计数点在
             // port，这里不另记——双计）。
@@ -4187,6 +4287,12 @@ class FeelimeService : InputMethodService(), AsrEngine.Listener, InkEngineListen
         /** 编辑面板和工具栏共用，MT 管理器的纯文本操作直接走输入连接（#133）。 */
         @JavascriptInterface
         fun editorAction(action: String, token: String) = guarded(token, limited = false) {
+            // 选中文字保护：剪切/粘贴会改写选中内容，拒绝；复制/全选放行。
+            if ((action == "cut" || action == "paste") && isSelectionLocked()) {
+                rejectedCalls += 1
+                notifySelectionInputBlocked()
+                return@guarded
+            }
             val mapped = when (action) {
                 "selectAll" -> EditorActionFallback.Action.SELECT_ALL
                 "cut" -> EditorActionFallback.Action.CUT
@@ -4270,7 +4376,7 @@ class FeelimeService : InputMethodService(), AsrEngine.Listener, InkEngineListen
          *  （codex 评审 P1-3）；KEYCODE_DEL 对选区是整段删（既有事实）。
          *  gestureBackspace 自带 invalidateWordUndo + 直发键事件。 */
         @JavascriptInterface
-        fun clearEditorText(token: String) = guarded(token, limited = false) {
+        fun clearEditorText(token: String) = guardedInput(token, limited = false) {
             onMain {
                 currentInputConnection?.performContextMenuAction(android.R.id.selectAll)
                 coordinator.gestureBackspace(1)
@@ -4412,7 +4518,7 @@ class FeelimeService : InputMethodService(), AsrEngine.Listener, InkEngineListen
          *  坐标：非折叠或未知（-1）都禁用快照——恢复的 commitText 会
          *  替换选中段丢字，未知时无从排除（codex 七轮 P1）。 */
         @JavascriptInterface
-        fun deleteBeforeCursor(token: String) = guarded(token, limited = false) {
+        fun deleteBeforeCursor(token: String) = guardedInput(token, limited = false) {
             stopTypewriterForUserAction()
             onMain {
                 if (routeImeGesture("DeleteAll")) {
@@ -4426,7 +4532,7 @@ class FeelimeService : InputMethodService(), AsrEngine.Listener, InkEngineListen
         }
 
         @JavascriptInterface
-        fun undoDeleteBeforeCursor(token: String) = guarded(token, limited = false) {
+        fun undoDeleteBeforeCursor(token: String) = guardedInput(token, limited = false) {
             // 无快照（xterm 连发删/删后又输入/部分删除/尾部已变/选区
             // 非折叠或未知）回落宿主自己的 undo。
             onMain {
@@ -4442,11 +4548,11 @@ class FeelimeService : InputMethodService(), AsrEngine.Listener, InkEngineListen
         @JavascriptInterface
         fun inputSymbol(text: String, token: String) {
             val generation = hwInputGeneration
-            guarded(token, limited = false) {
-                if (generation != hwInputGeneration) return@guarded
+            guardedInput(token, limited = false) {
+                if (generation != hwInputGeneration) return@guardedInput
                 if (text !in TextInputCoordinator.PAIRED_SYMBOLS) {
                     rejectedCalls += 1
-                    return@guarded
+                    return@guardedInput
                 }
                 val connection = currentInputConnection
                 val route = panelRouteGeneration
@@ -4485,7 +4591,7 @@ class FeelimeService : InputMethodService(), AsrEngine.Listener, InkEngineListen
                 // 只在这条未知分支付出一次主机 RPC。
                 if (coordinator.selectionKnown || !isCurrent()) {
                     dispatch()
-                    return@guarded
+                    return@guardedInput
                 }
                 val epoch = coordinator.inputEpoch()
                 probeHostSelection { start, end ->
@@ -4498,7 +4604,7 @@ class FeelimeService : InputMethodService(), AsrEngine.Listener, InkEngineListen
         }
 
         @JavascriptInterface
-        fun setComposition(keys: String, token: String) = guarded(token, limited = false) {
+        fun setComposition(keys: String, token: String) = guardedInput(token, limited = false) {
             // Variant parses are short key sequences ('xc'an').  Unicode
             // letters and combining marks are accepted for accent variants;
             // punctuation and whitespace remain rejected by the contract
@@ -4508,7 +4614,7 @@ class FeelimeService : InputMethodService(), AsrEngine.Listener, InkEngineListen
                 com.feelime.ime.engine.InputMode.T9
             if (!BridgeContract.isValidComposition(keys, allowDigits)) {
                 rejectedCalls += 1
-                return@guarded
+                return@guardedInput
             }
             coordinator.setComposition(keys)
         }
@@ -4517,12 +4623,12 @@ class FeelimeService : InputMethodService(), AsrEngine.Listener, InkEngineListen
          *  码开新组合（详见 coordinator.commitCompositionPrefix）。 */
         @JavascriptInterface
         fun commitCompositionPrefix(prefix: String, keys: String, token: String) =
-            guarded(token, limited = false) {
+            guardedInput(token, limited = false) {
                 if (!isValidCommitPayload(prefix) ||
                     !BridgeContract.isValidComposition(keys)
                 ) {
                     rejectedCalls += 1
-                    return@guarded
+                    return@guardedInput
                 }
                 coordinator.commitCompositionPrefix(prefix, keys)
             }
@@ -4899,10 +5005,10 @@ class FeelimeService : InputMethodService(), AsrEngine.Listener, InkEngineListen
         }
 
         @JavascriptInterface
-        fun space(token: String) = guarded(token, limited = false) { InputStats.recordKeystroke(applicationContext); coordinator.space() }
+        fun space(token: String) = guardedInput(token, limited = false) { InputStats.recordKeystroke(applicationContext); coordinator.space() }
 
         @JavascriptInterface
-        fun backspace(token: String) = guarded(token, limited = true) { InputStats.recordKeystroke(applicationContext); coordinator.backspace() }
+        fun backspace(token: String) = guardedInput(token, limited = true) { InputStats.recordKeystroke(applicationContext); coordinator.backspace() }
 
         // ===== #34 删除键手势四件套（issue #34 v1）=====
         // 门闸取 limited=false：四个桥都由手指位移节律约束（一个手势
@@ -4923,6 +5029,10 @@ class FeelimeService : InputMethodService(), AsrEngine.Listener, InkEngineListen
                 return
             }
             if (panelInputActive || isSensitiveEditor()) return
+            if (isSelectionLocked()) {
+                notifySelectionInputBlocked()
+                return
+            }
             beginBackspaceGestureSession()
         }
 
@@ -4938,6 +5048,11 @@ class FeelimeService : InputMethodService(), AsrEngine.Listener, InkEngineListen
                 count !in 1..MAX_BACKSPACE_GESTURE_UNITS
             ) {
                 rejectedCalls += 1
+                return
+            }
+            if (isSelectionLocked()) {
+                rejectedCalls += 1
+                notifySelectionInputBlocked()
                 return
             }
             var execute = 0
@@ -4981,6 +5096,10 @@ class FeelimeService : InputMethodService(), AsrEngine.Listener, InkEngineListen
                 rejectedCalls += 1
                 return false
             }
+            if (isSelectionLocked()) {
+                rejectedCalls += 1
+                return false
+            }
             var unit: String? = null
             var generation = 0L
             synchronized(backspaceGestureLock) {
@@ -5014,7 +5133,7 @@ class FeelimeService : InputMethodService(), AsrEngine.Listener, InkEngineListen
         }
 
         @JavascriptInterface
-        fun enter(token: String) = guarded(token, limited = false) { InputStats.recordKeystroke(applicationContext); enter() }
+        fun enter(token: String) = guardedInput(token, limited = false) { InputStats.recordKeystroke(applicationContext); enter() }
 
         @JavascriptInterface
         fun moveCursor(delta: Int, token: String) = guarded(token, limited = false) {
@@ -5060,6 +5179,11 @@ class FeelimeService : InputMethodService(), AsrEngine.Listener, InkEngineListen
          */
         @JavascriptInterface
         fun keyEvent(keyCode: Int, metaState: Int, token: String) = guarded(token, limited = true) {
+            if (isSelectionKeyBlocked(keyCode, metaState)) {
+                rejectedCalls += 1
+                notifySelectionInputBlocked()
+                return@guarded
+            }
             val connection = validKeyEvent(keyCode, metaState) ?: return@guarded
             coordinator.onUntrackedEditorMutation()
  // Name the physical LEFT key beside the generic bit
@@ -5084,6 +5208,11 @@ class FeelimeService : InputMethodService(), AsrEngine.Listener, InkEngineListen
         @JavascriptInterface
         fun keyEventPhysical(keyCode: Int, metaState: Int, token: String) =
             guarded(token, limited = true) {
+                if (isSelectionKeyBlocked(keyCode, metaState)) {
+                    rejectedCalls += 1
+                    notifySelectionInputBlocked()
+                    return@guarded
+                }
                 val connection = validKeyEvent(keyCode, metaState) ?: return@guarded
                 coordinator.onUntrackedEditorMutation()
                 val wire = withLeftMetaBits(metaState)
@@ -5173,12 +5302,12 @@ class FeelimeService : InputMethodService(), AsrEngine.Listener, InkEngineListen
         }
 
         @JavascriptInterface
-        fun chooseCandidate(revision: Long, candidateId: String, token: String) = guarded(token, limited = false) {
+        fun chooseCandidate(revision: Long, candidateId: String, token: String) = guardedInput(token, limited = false) {
             if (candidateId.length > MAX_CANDIDATE_ID_CHARS ||
                 !candidateId.all { it in '0'..'9' || it in 'a'..'f' || it == ':' }
             ) {
                 rejectedCalls += 1
-                return@guarded
+                return@guardedInput
             }
             coordinator.choose(revision, candidateId, readPickOnce(this@FeelimeService))
         }
@@ -5186,16 +5315,16 @@ class FeelimeService : InputMethodService(), AsrEngine.Listener, InkEngineListen
         /** #H 硬键盘选词通道（choosePoolCandidate 的 hw 分支）：同构
          *  chooseCandidate，带 seq 水位号（design §4.1）。 */
         @JavascriptInterface
-        fun hwChoose(seq: Long, gen: Long, revision: Long, candidateId: String, token: String) = guarded(token, limited = false) {
+        fun hwChoose(seq: Long, gen: Long, revision: Long, candidateId: String, token: String) = guardedInput(token, limited = false) {
             if (candidateId.length > MAX_CANDIDATE_ID_CHARS ||
                 !candidateId.all { it in '0'..'9' || it in 'a'..'f' || it == ':' }
             ) {
                 rejectedCalls += 1
-                return@guarded
+                return@guardedInput
             }
             if (gen != hwInputGeneration) {
                 Diagnostics.log("hwkey", "staleGen bridge=hwChoose gen=$gen")
-                return@guarded
+                return@guardedInput
             }
             coordinator.hwTag(seq) {
                 coordinator.choose(revision, candidateId, readPickOnce(this@FeelimeService))
@@ -5347,7 +5476,7 @@ class FeelimeService : InputMethodService(), AsrEngine.Listener, InkEngineListen
         }
 
         @JavascriptInterface
-        fun startVoice(token: String) = guarded(token, limited = false) { startVoice() }
+        fun startVoice(token: String) = guardedInput(token, limited = false) { startVoice() }
 
         /** 手写识别（design/handwriting.md §3）：payload JSON
          * {"w":..,"h":..,"strokes":[[[x,y],..],..]}。方法在 JavaBridge
@@ -5698,6 +5827,8 @@ class FeelimeService : InputMethodService(), AsrEngine.Listener, InkEngineListen
                     panelInputActive = active
                     if (active) coordinator.onInputTargetSelection(-1, -1)
                     else coordinator.onInputTargetSelection(hostSelectionStart, hostSelectionEnd)
+                    // 面板输入改道不碰宿主编辑框：面板进出即重算选中文字保护。
+                    syncSelectionLock()
                 }
             }
         }
@@ -5705,8 +5836,8 @@ class FeelimeService : InputMethodService(), AsrEngine.Listener, InkEngineListen
         /** 中文联想点击（docs/design/association.md §3）：写入编辑器，
          * 然后以该词为前词给出连续联想。 */
         @JavascriptInterface
-        fun commitAssoc(text: String, token: String) = guarded(token, limited = false) {
-            if (text.isEmpty() || text.length > 32) return@guarded
+        fun commitAssoc(text: String, token: String) = guardedInput(token, limited = false) {
+            if (text.isEmpty() || text.length > 32) return@guardedInput
             onMain {
                 if (panelInputActive) return@onMain
                 val context = ++associationContextGeneration
@@ -5842,10 +5973,10 @@ class FeelimeService : InputMethodService(), AsrEngine.Listener, InkEngineListen
 
         /** Panel paste (clipboard/favorites): multi-code-point external commit. */
         @JavascriptInterface
-        fun commitText(text: String, token: String) = guarded(token, limited = false) {
+        fun commitText(text: String, token: String) = guardedInput(token, limited = false) {
             if (!isValidCommitPayload(text)) {
                 rejectedCalls += 1
-                return@guarded
+                return@guardedInput
             }
             // 目录内左符号经字面通道进来=键盘侧成对门闸没放行（组合中、
             // 开关/分组状态不同步）。与 key 通道同理留痕（2026-11-20）。
@@ -5864,10 +5995,10 @@ class FeelimeService : InputMethodService(), AsrEngine.Listener, InkEngineListen
          * entries land through the same channel but must not feed #41
          * stats. Uses its own larger paste limit; scalar validation matches [commitText]. */
         @JavascriptInterface
-        fun pasteText(text: String, token: String) = guarded(token, limited = false) {
+        fun pasteText(text: String, token: String) = guardedInput(token, limited = false) {
             if (!isValidCommitPayload(text, InputExperiencePrefs.PASTE_CODE_POINTS)) {
                 rejectedCalls += 1
-                return@guarded
+                return@guardedInput
             }
             stopTypewriterForUserAction()
             coordinator.pasteExternal(text, countStats = false)
@@ -5877,12 +6008,12 @@ class FeelimeService : InputMethodService(), AsrEngine.Listener, InkEngineListen
          *  into the editor bound at start; stops on editor switch, view hide,
          *  manual cursor move, user typing, or explicit stop button. */
         @JavascriptInterface
-        fun typewriteText(text: String, token: String) = guarded(token, limited = false) {
+        fun typewriteText(text: String, token: String) = guardedInput(token, limited = false) {
             if (!isValidCommitPayload(text, InputExperiencePrefs.PASTE_CODE_POINTS)) {
                 rejectedCalls += 1
-                return@guarded
+                return@guardedInput
             }
-            if (!isInputViewShown || panelInputActive || isSensitiveEditor()) return@guarded
+            if (!isInputViewShown || panelInputActive || isSensitiveEditor()) return@guardedInput
             clipboardTypewriter.start(text, inputConnectionGeneration)
         }
 
@@ -5962,25 +6093,25 @@ class FeelimeService : InputMethodService(), AsrEngine.Listener, InkEngineListen
         }
 
         @JavascriptInterface
-        fun pastePrivateClip(viewId: String, token: String) = guarded(token, limited = true) {
+        fun pastePrivateClip(viewId: String, token: String) = guardedInput(token, limited = true) {
             if (viewId != voiceViewId.toString() || !isInputViewShown || isSensitiveEditor() ||
-                panelInputActive || !clipboardStore.hasPrivateClip()) return@guarded
+                panelInputActive || !clipboardStore.hasPrivateClip()) return@guardedInput
             // Only the host consumes the system clip. Never copy its contents into JS or the engine.
-            val connection = currentInputConnection ?: return@guarded
+            val connection = currentInputConnection ?: return@guardedInput
             stopTypewriterForUserAction()
             coordinator.onUntrackedEditorMutation()
             runCatching { connection.performContextMenuAction(android.R.id.paste) }
         }
 
         @JavascriptInterface
-        fun pasteClipboardItem(id: String, token: String) = guarded(token, limited = true) {
+        fun pasteClipboardItem(id: String, token: String) = guardedInput(token, limited = true) {
             if (!isPanelId(id)) {
                 rejectedCalls += 1
-                return@guarded
+                return@guardedInput
             }
-            if (!isInputViewShown || isSensitiveEditor()) return@guarded
-            val text = clipboardStore.itemById(id)?.text ?: return@guarded
-            if (!isValidCommitPayload(text, InputExperiencePrefs.PASTE_CODE_POINTS) || panelInputActive) return@guarded
+            if (!isInputViewShown || isSensitiveEditor()) return@guardedInput
+            val text = clipboardStore.itemById(id)?.text ?: return@guardedInput
+            if (!isValidCommitPayload(text, InputExperiencePrefs.PASTE_CODE_POINTS) || panelInputActive) return@guardedInput
             // 顶栏只有裁剪过的预览，必须用原文判断验证码，保留前导零。
             if (text.length in 1..6 && text.all { it in '0'..'9' }) {
                 clipboardTypewriter.start(text, inputConnectionGeneration)
@@ -6073,6 +6204,19 @@ class FeelimeService : InputMethodService(), AsrEngine.Listener, InkEngineListen
         /** Panel ids are hex timestamps (PanelStore idCounter format). */
         private fun isPanelId(id: String): Boolean =
             id.isNotEmpty() && id.length <= 16 && id.all { it in '0'..'9' || it in 'a'..'f' }
+
+        /** 输入类桥的统一门闸：选中文字保护（[isSelectionLocked]）期间拒绝
+         *  一切会改写编辑框内容的请求，并给键盘页一次提示（节流）。 */
+        private fun guardedInput(token: String, limited: Boolean, action: () -> Unit) {
+            guarded(token, limited) {
+                if (isSelectionLocked()) {
+                    rejectedCalls += 1
+                    notifySelectionInputBlocked()
+                    return@guarded
+                }
+                action()
+            }
+        }
 
         /** Token gate plus the 25/s sliding-window throttle for repeatable keys. */
         private fun guarded(token: String, limited: Boolean, action: () -> Unit) {

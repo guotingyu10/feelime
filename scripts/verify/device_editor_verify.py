@@ -68,10 +68,49 @@ def main():
 
     # Switching mode after focusing the selection fixture would restart the
     # editor and collapse its range.
+    # Selection lock (3.76.44): a non-collapsed range freezes every text
+    # producing input so an accidental keypad touch cannot overwrite the
+    # selected text; only a cursor move (which collapses the range) unlocks.
     kb = focus_fixture("feelime-selection-input")
-    d.press(kb, "<backspace>", 0.5)
-    selected = exact_text("feelime-selection-input")
-    record("one backspace deletes the selected range", selected == "ad", repr(selected))
+    lock_on = False
+    for _ in range(12):
+        lock_on = d.devtools_eval(
+            "!!(window.Feelime && window.Feelime.debugState().selectionLocked === true)"
+        ) is True
+        if lock_on:
+            break
+        time.sleep(0.3)
+    record("selection lock engages while a range is selected", lock_on, repr(lock_on))
+    d.press(kb, "<backspace>", 0.4)
+    d.press(kb, "e", 0.4)
+    d.press(kb, "<space>", 0.4)
+    d.press(kb, "<enter>", 0.4)
+    locked_text = exact_text("feelime-selection-input")
+    record(
+        "keys cannot overwrite the selected range while locked",
+        locked_text == "abcd",
+        repr(locked_text),
+    )
+    d.devtools_eval(
+        "(() => { const b = document.querySelector('#candidates [data-cursor-key=\"left\"]');"
+        " if (!b) return false; b.click(); return true; })()"
+    )
+    unlocked = False
+    for _ in range(12):
+        unlocked = d.devtools_eval(
+            "!!(window.Feelime && window.Feelime.debugState().selectionLocked === false)"
+        ) is True
+        if unlocked:
+            break
+        time.sleep(0.3)
+    record("moving the caret collapses the range and releases the lock", unlocked, repr(unlocked))
+    d.type_word(kb, "e", wait=0.4)
+    edited = exact_text("feelime-selection-input")
+    record(
+        "typing works again after the range collapses",
+        edited is not None and edited != "abcd" and len(edited) == 5 and "e" in edited,
+        repr(edited),
+    )
 
     kb = focus_fixture("feelime-multiline-input")
     d.clear_field(kb)

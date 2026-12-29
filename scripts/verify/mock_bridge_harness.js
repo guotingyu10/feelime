@@ -1330,6 +1330,8 @@ class KeyboardWorld {
                 deleteToast: false,
                 // 选词一次（与 SettingsBridge.readPickOnce 的 true 默认对齐）。
                 pickOnce: true,
+                // 选中文字保护（与 native isSelectionLocked() 未选中时对齐）。
+                selectionLocked: false,
                 // 收起键位置（与 SettingsBridge.readHideSide 的 left 默认对齐）。
                 hideSide: 'left',
                 // 隐藏键盘收回按钮开关（与 SettingsBridge.readHideKeyHidden 的 true 默认对齐）。

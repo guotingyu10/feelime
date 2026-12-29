@@ -13689,6 +13689,90 @@ test('calculator history keeps twenty recent expressions, restores one locally a
     equal(fresh.context.testKeyboard.calculatorHistory[0].expression,'24×80%','inserting refreshes history recency');
 });
 
+// ---- 选中文字保护（移动端选中文字后误触键盘不得替换/删除选中文字）----
+
+test('selection lock: hello selectionLocked blocks every text input but keeps cursor tools alive', () => {
+    const world = touchWorld({ mode: 'pinyin', selectionLocked: true });
+    const kb = world.context.testKeyboard;
+    const F = world.context.window.Feelime;
+    world.engineState({ mode: 'pinyin', revision: 1, composing: '', rawInput: '', candidates: [], hasNextPage: false });
+    equal(world.document.body.classList.contains('selection-locked'), true,
+        'body marks the locked state');
+    equal(world.$('toast').textContent, '已选中文字，输入已锁定',
+        'locking explains itself with a toast');
+
+    world.native.reset();
+    world.tap(world.key('q'));
+    equal(world.native.of('key').length, 0, 'letter key blocked while text is selected');
+    world.tap(world.$('spaceKey'));
+    equal(world.native.of('space').length + world.native.of('hwSpace').length, 0,
+        'space blocked while text is selected');
+    world.tap(world.$('enterKey'));
+    equal(world.native.of('enter').length + world.native.of('hwEnter').length, 0,
+        'enter blocked while text is selected');
+    const backspace = world.document.querySelector('#qwertyLayer [data-role="backspace"]');
+    assert(backspace, 'backspace key exists');
+    world.tap(backspace);
+    equal(world.native.of('backspace').length + world.native.of('hwBackspace').length +
+        world.native.of('backspaceGestureBegin').length, 0, 'backspace blocked while text is selected');
+
+    kb.sendSymbol('，');
+    kb.commitInkCandidate({ text: '字' });
+    kb.commitAssocWord('联想');
+    kb.pastePanelText('粘贴内容', false);
+    kb.choosePoolCandidate({ id: 'c:1', text: '你好' });
+    kb.toggleVoice();
+    equal(world.native.of('commitText').length + world.native.of('inputSymbol').length, 0,
+        'symbol literal blocked');
+    equal(world.native.of('commitAssoc').length, 0, 'ink/association commits blocked');
+    equal(world.native.of('pasteText').length + world.native.of('typewriteText').length, 0,
+        'clipboard paste blocked');
+    equal(world.native.of('chooseCandidate').length + world.native.of('hwChoose').length, 0,
+        'candidate pick blocked');
+    equal(world.native.of('startVoice').length, 0, 'voice input blocked');
+
+    const tool = dir => world.document.querySelector(`#candidates [data-cursor-key="${dir}"]`);
+    assert(tool('left'), 'empty-bar cursor tools stay rendered');
+    world.native.reset();
+    world.tap(tool('left'));
+    equal(world.native.of('editorCursor').length, 1, 'cursor key still moves (can leave the selection)');
+    equal(world.native.of('key').length + world.native.of('commitText').length, 0,
+        'cursor key never edits text');
+
+    F.onSelectionLock(false);
+    equal(world.document.body.classList.contains('selection-locked'), false,
+        'unlock clears the locked marker');
+    world.native.reset();
+    world.tap(world.key('q'));
+    equal(world.native.of('key').length, 1, 'letter input resumes after unlock');
+    equal(world.native.of('key')[0].args[0], 'q', 'forwarded key carries the letter');
+});
+
+test('selection lock: onSelectionLock toggles, resets pending pick-once latches, and hello restores lock', () => {
+    const world = touchWorld({ mode: 'pinyin' });
+    const kb = world.context.testKeyboard;
+    const F = world.context.window.Feelime;
+    world.engineState({ mode: 'pinyin', revision: 1, composing: '', rawInput: '', candidates: [], hasNextPage: false });
+    equal(world.document.body.classList.contains('selection-locked'), false, 'default unlocked');
+    kb.pickOncePending = true;
+    kb.pickOnceDiscarding = true;
+    kb.pickOnceSuppressAssoc = true;
+    F.onSelectionLock(true);
+    equal(kb.pickOncePending, false, 'pending pick-once latch cleared on lock');
+    equal(kb.pickOnceDiscarding, false, 'discard latch cleared on lock');
+    equal(kb.pickOnceSuppressAssoc, false, 'association latch cleared on lock');
+    world.native.reset();
+    kb.sendKey('a');
+    kb.sendKey('b');
+    equal(world.native.of('key').length, 0, 'keys blocked while locked');
+    equal(world.$('toast').classList.contains('open'), true, 'blocked press shows the lock hint');
+    F.onSelectionLock(false);
+    world.hello({ selectionLocked: true });
+    world.native.reset();
+    kb.sendText('c');
+    equal(world.native.of('key').length, 0, 'hello selectionLocked locks input again');
+});
+
 console.log(`\n== mock-bridge suite: ${passed} passed, ${failed} failed` +
     (skipped ? `, ${skipped} skipped (era-gated)` : '') +
     ` [keyboard ${KEYBOARD_VERSION}] ==`);

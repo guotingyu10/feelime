@@ -2,26 +2,41 @@ package com.feelime.ime.engine
 
 import android.inputmethodservice.InputMethodService
 import android.view.KeyEvent
+import android.view.inputmethod.InputConnection
 
-/** EditorPort over the service's current InputConnection. */
-class InputConnectionEditorPort(private val service: InputMethodService) : EditorPort {
+/**
+ * EditorPort over the service's current InputConnection.
+ *
+ * [inputBlocked] 是选中文字保护的最后一道闸：编辑框存在非折叠选区时
+ * 一律返回 true，所有会改写编辑框内容的操作（组合/提交/删除/动作/撤销）
+ * 就地拒绝——调用方（桥门闸/协调器状态机）已在入口拦截，这里兜底挡住
+ * 语音/打字机等直连通道与漏网路径，保证选中文字不会被替换或删除。
+ */
+class InputConnectionEditorPort(
+    private val service: InputMethodService,
+    private val inputBlocked: () -> Boolean = { false },
+) : EditorPort {
+    private fun writableConnection(): InputConnection? =
+        if (inputBlocked()) null else service.currentInputConnection
+
     override fun finishComposing() {
-        service.currentInputConnection?.finishComposingText()
+        writableConnection()?.finishComposingText()
     }
 
     override fun setComposing(text: String) {
-        service.currentInputConnection?.setComposingText(text, 1)
+        writableConnection()?.setComposingText(text, 1)
     }
 
     override fun commitText(text: String) {
-        service.currentInputConnection?.commitText(text, 1)
+        val connection = writableConnection() ?: return
+        connection.commitText(text, 1)
         // #41 字数统计：引擎路径的上屏必经点（选词/直发/Hunpell 词）。
         // 面板重定向不走这里（TextInputCoordinator 的包装层先分流）。
         com.feelime.ime.InputStats.record(service, text)
     }
 
     override fun commitPaired(open: String, close: String, start: Int): EditorPort.PairedCommit {
-        val connection = service.currentInputConnection ?: return EditorPort.PairedCommit.NOT_COMMITTED
+        val connection = writableConnection() ?: return EditorPort.PairedCommit.NOT_COMMITTED
         if (!connection.beginBatchEdit()) return EditorPort.PairedCommit.NOT_COMMITTED
         return try {
             if (!connection.commitText(open + close, 1)) return EditorPort.PairedCommit.NOT_COMMITTED
@@ -39,11 +54,11 @@ class InputConnectionEditorPort(private val service: InputMethodService) : Edito
 
     override fun commitTextUntracked(text: String) {
         // 面板粘贴等外部长文本（issue #44）：粘贴不是「输入」。
-        service.currentInputConnection?.commitText(text, 1)
+        writableConnection()?.commitText(text, 1)
     }
 
     override fun reopenComposing(start: Int, end: Int, word: String): Boolean {
-        val connection = service.currentInputConnection ?: return false
+        val connection = writableConnection() ?: return false
         connection.beginBatchEdit()
         return try {
             if (!connection.setComposingRegion(start, end)) false
@@ -63,7 +78,7 @@ class InputConnectionEditorPort(private val service: InputMethodService) : Edito
      * deleteSurroundingText rewrites buffers xterm.js-style hosts never see.
      * Kept as an explicit fallback primitive. */
     override fun deleteSurroundingCodePoints(count: Int): Boolean {
-        val connection = service.currentInputConnection ?: return false
+        val connection = writableConnection() ?: return false
         // API34+ 的 code-points 版要求宿主 IC 覆写——自定义 IC 常停在
         // default 实现（直接 false），验收实录（#85 上滑静默无效）。
         // 回退字符版：emoji 边界小概率劈半，换取功能可用。
@@ -78,7 +93,7 @@ class InputConnectionEditorPort(private val service: InputMethodService) : Edito
      *  （单位数=窗口文本长度=实际范围），劈开时禁止回退（codex 复审
      *  P1：孤高代理项损坏）。 */
     override fun deleteSurrounding(window: EditorPort.TextWindow): Boolean {
-        val connection = service.currentInputConnection ?: return false
+        val connection = writableConnection() ?: return false
         if (runCatching { connection.deleteSurroundingTextInCodePoints(window.codePoints, 0) }
                 .getOrDefault(false)) return true
         val misaligned = window.text.isNotEmpty() && Character.isLowSurrogate(window.text.first())
@@ -128,7 +143,7 @@ class InputConnectionEditorPort(private val service: InputMethodService) : Edito
     }
 
     override fun sendCtrlZ() {
-        val connection = service.currentInputConnection ?: return
+        val connection = writableConnection() ?: return
         val stamp = android.os.SystemClock.uptimeMillis()
         val wire = android.view.KeyEvent.META_CTRL_ON or android.view.KeyEvent.META_CTRL_LEFT_ON
         connection.sendKeyEvent(
@@ -140,12 +155,13 @@ class InputConnectionEditorPort(private val service: InputMethodService) : Edito
     }
 
     override fun sendDeleteKey() {
-        val connection = service.currentInputConnection ?: return
+        val connection = writableConnection() ?: return
         connection.sendKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DEL))
         connection.sendKeyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_DEL))
     }
 
     override fun performEditorAction() {
+        if (inputBlocked()) return
         val info = service.currentInputEditorInfo
         val action = info?.imeOptions?.and(
             android.view.inputmethod.EditorInfo.IME_MASK_ACTION,
@@ -181,6 +197,7 @@ class InputConnectionEditorPort(private val service: InputMethodService) : Edito
         multiline: Boolean,
         info: android.view.inputmethod.EditorInfo?,
     ) {
+        if (inputBlocked()) return
         if (com.feelime.ime.BuildConfig.DEBUG) {
             // A4 diagnostics: numbers/booleans only, never editor text.
             android.util.Log.d(
