@@ -518,8 +518,7 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
         "手写识别失败": "Handwriting recognition failed",
         "手写": "Handwriting",
         "隐藏字母区": "Hide letter keys",
-        "显示字母区": "Show letter keys",
-        "已选中文字，输入已锁定": "Text selected — input is locked"
+        "显示字母区": "Show letter keys"
 };
     function t(source, ...values) {
         const pattern = uiLocale === 'en' ? (UI_EN[source] || source) : source;
@@ -538,7 +537,7 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
         });
     }
 
-    const KEYBOARD_VERSION = '3.76.44';
+    const KEYBOARD_VERSION = '3.76.45';
     // 光标工具按住连发：按下后先等初始延迟，再按固定节拍连续移动光标。
     const CURSOR_HOLD_DELAY_MS = 350;
     const CURSOR_REPEAT_MS = 80;
@@ -1992,11 +1991,11 @@ const TOOLBAR_DEFAULT = { left: ['ctrl', 'ime'], right: ['clipboard', 'favorites
             // 不挡的话候选条马上又出现别的词（真机复现）。下一次组合开始
             // 才解除，用户主动开联想的连续联想行为不受影响。
             this.pickOnceSuppressAssoc = false;
-            // 选中文字保护（默认关）：原生编辑框存在非折叠选区时锁定输入，
+            // 选中文字保护：原生编辑框存在非折叠选区时锁定输入，
             // 防止移动端误触键盘把选中文字替换/删除。hello 与
-            // onSelectionLock 推送驱动；锁定期间输入入口拦下并提示。
+            // onSelectionLock 推送驱动；锁定期间按键置灰且入口拦截，
+            // 不弹通知（避免遮挡候选条空态方向键工具）。
             this.selectionLocked = false;
-            this._selectionNoticeAt = -Infinity;
             // 候选条空态的方向键工具：Shift + 左右上下，复用编辑面板的
             // 光标通道；Shift 是 toggle（与工具栏「选择」同语义）。
             this.candidateCursorSelecting = false;
@@ -16214,19 +16213,10 @@ const TOOLBAR_DEFAULT = { left: ['ctrl', 'ime'], right: ['clipboard', 'favorites
         }
 
         /** 选中文字保护（原生选区非折叠时锁定输入，防移动端误触把选中
-         *  文字替换/删除）。输入入口据此拦下请求并提示；光标移动/复制/
-         *  收起键盘不受影响。 */
+         *  文字替换/删除）。输入入口据此拦下请求；按键置灰已表达不可用，
+         *  不弹通知；光标移动/复制/收起键盘不受影响。 */
         selectionBlocksInput() {
-            if (!this.selectionLocked) return false;
-            this.notifySelectionBlocked();
-            return true;
-        }
-
-        notifySelectionBlocked() {
-            const now = Date.now();
-            if (now - (this._selectionNoticeAt || 0) < 400) return;
-            this._selectionNoticeAt = now;
-            this.showToast(t("已选中文字，输入已锁定"));
+            return !!this.selectionLocked;
         }
 
         onSelectionLock(locked) {
@@ -16239,7 +16229,6 @@ const TOOLBAR_DEFAULT = { left: ['ctrl', 'ime'], right: ['clipboard', 'favorites
                 this.pickOncePending = false;
                 this.pickOnceDiscarding = false;
                 this.pickOnceSuppressAssoc = false;
-                this.notifySelectionBlocked();
             }
         }
 

@@ -663,13 +663,13 @@
         </span>
       </div>
       <div class="row language-row">
-        <span class="row-label">
+        <label class="row-label" for="cursorShiftWidth">
           <span data-i18n="input.feel.cursorShiftWidth">光标 Shift 宽度</span>
-          <small data-i18n="input.feel.cursorShiftWidthHint">候选条空态光标工具中 Shift 键的宽度（38-160 px），不改变键盘高度。</small>
-        </span>
-        <span class="range-group">
-          <output id="cursorShiftWidthOut" for="cursorShiftWidth" class="range-out">38 px</output>
-          <input type="range" id="cursorShiftWidth" class="slider" min="38" max="160" step="2" value="38" aria-label="光标 Shift 宽度" data-i18n-aria="input.feel.cursorShiftWidth" data-keywords="光标 shift 宽度 大小 按键 cursor width">
+          <small data-i18n="input.feel.cursorShiftWidthHint">候选条空态光标工具中 Shift 键的宽度：输入 38-160 的整数（px），不改变键盘高度。</small>
+        </label>
+        <span class="num-group">
+          <input type="number" id="cursorShiftWidth" class="num-input" inputmode="numeric" min="38" max="160" step="1" value="38" aria-label="光标 Shift 宽度" data-i18n-aria="input.feel.cursorShiftWidth" data-keywords="光标 shift 宽度 大小 按键 cursor width">
+          <span class="num-unit">px</span>
         </span>
       </div>
       <div class="row language-row">

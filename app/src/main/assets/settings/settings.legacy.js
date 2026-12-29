@@ -1283,7 +1283,7 @@ const I18N = {
     "input.feel.keycapFont": "\u952E\u5E3D\u5B57\u53F7",
     "input.feel.keycapFontHint": "\u952E\u5E3D\u4E3B\u6587\u5B57\u7684\u5927\u5C0F\uFF0850-150%\uFF09\uFF0C\u4E0D\u6539\u53D8\u952E\u76D8\u884C\u9AD8\uFF1B\u8FC7\u5927\u65F6\u81EA\u52A8\u6536\u5728\u89D2\u6807\u4E0B\u65B9\u3002",
     "input.feel.cursorShiftWidth": "\u5149\u6807 Shift \u5BBD\u5EA6",
-    "input.feel.cursorShiftWidthHint": "\u5019\u9009\u6761\u7A7A\u6001\u5149\u6807\u5DE5\u5177\u4E2D Shift \u952E\u7684\u5BBD\u5EA6\uFF0838-160 px\uFF09\uFF0C\u4E0D\u6539\u53D8\u952E\u76D8\u9AD8\u5EA6\u3002",
+    "input.feel.cursorShiftWidthHint": "\u5019\u9009\u6761\u7A7A\u6001\u5149\u6807\u5DE5\u5177\u4E2D Shift \u952E\u7684\u5BBD\u5EA6\uFF1A\u8F93\u5165 38-160 \u7684\u6574\u6570\uFF08px\uFF09\uFF0C\u4E0D\u6539\u53D8\u952E\u76D8\u9AD8\u5EA6\u3002",
     "input.feel.userFont": "\u952E\u76D8\u5B57\u4F53",
     "input.feel.userFontHint": "\u7528\u5BFC\u5165\u7684\u5B57\u4F53\u6E32\u67D3\u952E\u76D8\u6587\u5B57\uFF08TTF/OTF\uFF09\uFF1B\u4E0D\u968F\u6570\u636E\u5907\u4EFD\uFF0C\u6362\u673A\u540E\u9700\u91CD\u65B0\u5BFC\u5165\u3002",
     "input.feel.userFontImport": "\u5BFC\u5165\u5B57\u4F53\u2026",
@@ -2511,7 +2511,7 @@ const I18N = {
     "input.feel.keycapFont": "Keycap text size",
     "input.feel.keycapFontHint": "Size of the keycap labels (50%-150%); row height is unchanged. Oversized labels are clamped under the superscripts.",
     "input.feel.cursorShiftWidth": "Cursor Shift width",
-    "input.feel.cursorShiftWidthHint": "Width of the Shift key in the empty candidate-bar cursor tools (38-160 px); keyboard height is unchanged.",
+    "input.feel.cursorShiftWidthHint": "Width of the Shift key in the empty candidate-bar cursor tools: enter an integer 38-160 (px); keyboard height is unchanged.",
     "input.feel.userFont": "Keyboard font",
     "input.feel.userFontHint": "Render keyboard text with an imported font (TTF/OTF). Not included in backups; re-import after switching devices.",
     "input.feel.userFontImport": "Import font\u2026",
@@ -4686,15 +4686,30 @@ const EXPERIENCE_BOOLS = [
   "clipboardBackground"
 ];
 const EXPERIENCE_NUMBERS = ["clipboardMaxItems", "clipboardBudgetMiB", "hapticAmplitude", "hapticDuration", "cursorShiftWidth"];
+const EXPERIENCE_NUMBER_LIMITS = { cursorShiftWidth: { min: 38, max: 160 } };
 const experienceUnit = /* @__PURE__ */ __name((key) => key === "hapticAmplitude" ? "%" : key === "cursorShiftWidth" ? " px" : " ms", "experienceUnit");
+let experienceNumbers = {};
+function clampExperienceNumber(key, raw, fallback) {
+  const text = String(raw != null ? raw : "").trim();
+  const num = text === "" ? NaN : Number(text);
+  if (!Number.isFinite(num)) return fallback;
+  const rounded = Math.round(num);
+  const limit = EXPERIENCE_NUMBER_LIMITS[key];
+  if (!limit) return rounded;
+  return Math.min(limit.max, Math.max(limit.min, rounded));
+}
+__name(clampExperienceNumber, "clampExperienceNumber");
 function renderExperience(state) {
   const defaults = { clipboardMaxItems: 200, clipboardBudgetMiB: 4, hapticAmplitude: 31, hapticDuration: 18, cursorShiftWidth: 38 };
   EXPERIENCE_BOOLS.forEach((key) => {
     $(key).checked = state[key] === void 0 ? ["autoNumpad", "inkPinyin", "clipboardSuggestion", "clipboardBackground", "clipboardClearHaptic", "panelSeparators"].includes(key) : state[key] === true;
   });
+  experienceNumbers = {};
   EXPERIENCE_NUMBERS.forEach((key) => {
     var _a;
-    if (document.activeElement !== $(key)) $(key).value = String((_a = state[key]) != null ? _a : defaults[key]);
+    const value = clampExperienceNumber(key, (_a = state[key]) != null ? _a : defaults[key], defaults[key]);
+    experienceNumbers[key] = value;
+    if (document.activeElement !== $(key)) $(key).value = String(value);
     const output = $(key + "Out");
     if (output) output.textContent = $(key).value + experienceUnit(key);
   });
@@ -4708,12 +4723,37 @@ EXPERIENCE_BOOLS.forEach((key) => $(key).addEventListener("change", () => {
   }
   call("setInputOption", key, $(key).checked ? "1" : "0");
 }));
+function commitExperienceNumber(key) {
+  var _a;
+  const input = $(key);
+  const fallback = (_a = experienceNumbers[key]) != null ? _a : clampExperienceNumber(key, input.defaultValue, 38);
+  const value = clampExperienceNumber(key, input.value, fallback);
+  input.value = String(value);
+  experienceNumbers[key] = value;
+  call("setInputOption", key, String(value));
+}
+__name(commitExperienceNumber, "commitExperienceNumber");
 EXPERIENCE_NUMBERS.forEach((key) => {
   $(key).addEventListener("input", () => {
     const output = $(key + "Out");
     if (output) output.textContent = $(key).value + experienceUnit(key);
   });
-  $(key).addEventListener("change", () => call("setInputOption", key, $(key).value));
+  $(key).addEventListener("change", () => {
+    if (EXPERIENCE_NUMBER_LIMITS[key]) {
+      commitExperienceNumber(key);
+      return;
+    }
+    call("setInputOption", key, $(key).value);
+  });
+  if (EXPERIENCE_NUMBER_LIMITS[key]) {
+    $(key).addEventListener("keydown", (event) => {
+      if (event.key === "Enter") {
+        event.preventDefault();
+        commitExperienceNumber(key);
+        if (typeof $(key).blur === "function") $(key).blur();
+      }
+    });
+  }
 });
 function renderCustom(state) {
   const custom = state.custom || {};

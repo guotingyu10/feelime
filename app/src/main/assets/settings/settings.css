@@ -750,6 +750,17 @@ details summary {
 .slider { flex: none; width: 150px; accent-color: var(--accent, #18ad7c); }
 .slider-with-action { display: flex; align-items: center; gap: 8px; flex: none; }
 .slider-with-action .slider { width: 120px; }
+/* 输入框式数值项（光标 Shift 宽度）：紧凑数字框 + 单位后缀，可键入数值。 */
+.num-group { display: flex; align-items: center; gap: 6px; flex: none; }
+.num-group .num-input {
+    width: 76px;
+    margin-top: 0;
+    padding: 8px 10px;
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+    box-sizing: border-box;
+}
+.num-unit { color: var(--muted, #8a8f98); font-size: 13px; min-width: 16px; }
 .ghost-btn {
     border: 1px solid var(--line, #d8d8d8);
     background: transparent;

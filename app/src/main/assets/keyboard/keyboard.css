@@ -824,6 +824,23 @@ body[data-hide-side="left"] #hide { order: -1; }
 body[data-hide-side="right"] #hide { order: 0; }
 /* 隐藏键盘收回按钮开关（默认开）：JS 只切 hidden 属性，既有 #hide[hidden] 规则生效。 */
 
+/* 选中文字锁定：输入类按键置灰表示当前不可用，代替 toast 通知（toast 居中
+ * 在候选条行，会盖住空态的光标方向键工具）。方向键/Shift 光标工具（.cursor-tool）
+ * 与收起键（#hide）不在选择器内，保持可用；不设 pointer-events:none，保留长按
+ * 模式菜单/编辑面板里的复制、全选等只读操作通路；输入类按键由 JS/原生门闸拒绝。 */
+body.selection-locked .kb-key,
+body.selection-locked .candidate,
+body.selection-locked .expand-candidate,
+body.selection-locked .emoji-key,
+body.selection-locked .combo-cell,
+body.selection-locked #mic,
+body.selection-locked #privatePaste {
+    filter: grayscale(1);
+    opacity: .38;
+}
+body.selection-locked .kb-key:active,
+body.selection-locked .kb-key.active-touch { background: var(--key); }
+
 #mic.listening { background: var(--mod-active-bg, #103a24); box-shadow: inset 0 0 0 1.5px var(--accent); color: var(--accent-text); animation: pulse 1.3s ease-in-out infinite; }
 #mic.loading { opacity: .55; color: var(--accent-text); }
 #mic.stopping { opacity: .55; }

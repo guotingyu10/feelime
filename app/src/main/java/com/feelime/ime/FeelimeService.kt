@@ -451,8 +451,6 @@ class FeelimeService : InputMethodService(), AsrEngine.Listener, InkEngineListen
     @Volatile private var hostSelectionEnd = -1
     /** 已推送给键盘页的选区锁定状态（只在主线程读写）。 */
     private var selectionLockNotified = false
-    /** 选中态拒输入提示的节流时间戳（elapsedRealtime；桥线程也会读）。 */
-    @Volatile private var lastSelectionBlockNoticeAt = 0L
 
     // Bridge handshake state (design section 5.3). A fresh random token is
     // minted per page load; every call must carry the live token.
@@ -2081,20 +2079,6 @@ class FeelimeService : InputMethodService(), AsrEngine.Listener, InkEngineListen
         }
     }
 
-    /** 选中态拒输入的用户反馈：键盘页有 toast 通道走它，否则原生 Toast。
-     *  800ms 节流，长按连发不刷屏。 */
-    private fun notifySelectionInputBlocked() {
-        val now = android.os.SystemClock.elapsedRealtime()
-        if (now - lastSelectionBlockNoticeAt < 800) return
-        lastSelectionBlockNoticeAt = now
-        Diagnostics.log("selection", "inputBlocked")
-        val message = com.feelime.ime.t(applicationContext, "已选中文字，输入已锁定", "Text selected — input is locked")
-        if (pageReady) {
-            evaluate("window.Feelime && window.Feelime.showToast && window.Felime.showToast(${JSONObject.quote(message)})")
-        } else {
-            android.widget.Toast.makeText(applicationContext, message, android.widget.Toast.LENGTH_SHORT).show()
-        }
-    }
 
     override fun onFinishInputView(finishingInput: Boolean) {
         clearInline()
@@ -3226,7 +3210,6 @@ class FeelimeService : InputMethodService(), AsrEngine.Listener, InkEngineListen
             !hwSelectionAllows(event)
         ) {
             hwKeyOwnership[ownershipKey] = "consumed"
-            if (event.repeatCount == 0) notifySelectionInputBlocked()
             return true
         }
         // 归属延续（codex P1-2）：同次按压的 repeat 按首次类别执行——
@@ -4290,7 +4273,6 @@ class FeelimeService : InputMethodService(), AsrEngine.Listener, InkEngineListen
             // 选中文字保护：剪切/粘贴会改写选中内容，拒绝；复制/全选放行。
             if ((action == "cut" || action == "paste") && isSelectionLocked()) {
                 rejectedCalls += 1
-                notifySelectionInputBlocked()
                 return@guarded
             }
             val mapped = when (action) {
@@ -5030,7 +5012,6 @@ class FeelimeService : InputMethodService(), AsrEngine.Listener, InkEngineListen
             }
             if (panelInputActive || isSensitiveEditor()) return
             if (isSelectionLocked()) {
-                notifySelectionInputBlocked()
                 return
             }
             beginBackspaceGestureSession()
@@ -5052,7 +5033,6 @@ class FeelimeService : InputMethodService(), AsrEngine.Listener, InkEngineListen
             }
             if (isSelectionLocked()) {
                 rejectedCalls += 1
-                notifySelectionInputBlocked()
                 return
             }
             var execute = 0
@@ -5181,7 +5161,6 @@ class FeelimeService : InputMethodService(), AsrEngine.Listener, InkEngineListen
         fun keyEvent(keyCode: Int, metaState: Int, token: String) = guarded(token, limited = true) {
             if (isSelectionKeyBlocked(keyCode, metaState)) {
                 rejectedCalls += 1
-                notifySelectionInputBlocked()
                 return@guarded
             }
             val connection = validKeyEvent(keyCode, metaState) ?: return@guarded
@@ -5210,7 +5189,6 @@ class FeelimeService : InputMethodService(), AsrEngine.Listener, InkEngineListen
             guarded(token, limited = true) {
                 if (isSelectionKeyBlocked(keyCode, metaState)) {
                     rejectedCalls += 1
-                    notifySelectionInputBlocked()
                     return@guarded
                 }
                 val connection = validKeyEvent(keyCode, metaState) ?: return@guarded
@@ -6206,12 +6184,12 @@ class FeelimeService : InputMethodService(), AsrEngine.Listener, InkEngineListen
             id.isNotEmpty() && id.length <= 16 && id.all { it in '0'..'9' || it in 'a'..'f' }
 
         /** 输入类桥的统一门闸：选中文字保护（[isSelectionLocked]）期间拒绝
-         *  一切会改写编辑框内容的请求，并给键盘页一次提示（节流）。 */
+         *  一切会改写编辑框内容的请求；键盘侧以按键置灰表达不可用，不弹通知。 */
         private fun guardedInput(token: String, limited: Boolean, action: () -> Unit) {
             guarded(token, limited) {
                 if (isSelectionLocked()) {
                     rejectedCalls += 1
-                    notifySelectionInputBlocked()
+                    Diagnostics.log("selection", "inputBlocked")
                     return@guarded
                 }
                 action()

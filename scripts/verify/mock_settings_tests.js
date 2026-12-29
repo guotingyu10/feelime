@@ -5058,12 +5058,40 @@ test('1.5 input settings: mutually exclusive notices and independent feedback co
         w.$(id).value = value; change(id);
         equal(w.lastCall('setInputOption').args, [id, value, w.token], 'native persists '+id);
     }
-    w.$('cursorShiftWidth').value = '96';
-    w.$('cursorShiftWidth').listeners.find(l => l.type === 'input').handler({target: w.$('cursorShiftWidth')});
-    equal(w.$('cursorShiftWidthOut').textContent, '96 px', 'cursor Shift width output shows px');
+    const shiftWidth = w.$('cursorShiftWidth');
+    equal(shiftWidth.type, 'number', 'cursor Shift width is a typed number field');
+    equal(w.doc.getElementById('cursorShiftWidthOut'), null, 'range slider readout is gone');
+    shiftWidth.value = '999'; change('cursorShiftWidth');
+    equal(shiftWidth.value, '160', 'over-limit Shift width clamps to 160');
+    equal(w.lastCall('setInputOption').args, ['cursorShiftWidth', '160', w.token], 'clamped upper bound persists');
+    shiftWidth.value = '12'; change('cursorShiftWidth');
+    equal(shiftWidth.value, '38', 'under-limit Shift width clamps to 38');
+    equal(w.lastCall('setInputOption').args, ['cursorShiftWidth', '38', w.token], 'clamped lower bound persists');
+    shiftWidth.value = '100'; change('cursorShiftWidth');
+    equal(shiftWidth.value, '100', 'typed value stays in the field');
+    equal(w.lastCall('setInputOption').args, ['cursorShiftWidth', '100', w.token], 'typed width persists');
+    shiftWidth.value = ''; change('cursorShiftWidth');
+    equal(shiftWidth.value, '100', 'empty entry falls back to the last valid width');
+    equal(w.lastCall('setInputOption').args, ['cursorShiftWidth', '100', w.token], 'empty entry never saves garbage');
+    shiftWidth.value = '88.6'; change('cursorShiftWidth');
+    equal(shiftWidth.value, '89', 'fractional entry rounds to whole px');
+    assert(shiftWidth.listeners.some(l => l.type === 'keydown'), 'Enter-to-commit listener is attached');
+    shiftWidth.value = '77';
+    let enterPrevented = false;
+    shiftWidth.listeners.find(l => l.type === 'keydown').handler({ key: 'Enter', preventDefault: () => { enterPrevented = true; } });
+    equal(enterPrevented, true, 'Enter is intercepted for number fields');
+    equal(w.lastCall('setInputOption').args, ['cursorShiftWidth', '77', w.token], 'Enter commits the typed width');
+    equal(shiftWidth.value, '77', 'Enter keeps the committed width');
+    shiftWidth.value = '500';
+    shiftWidth.listeners.find(l => l.type === 'keydown').handler({ key: 'Enter', preventDefault: () => {} });
+    equal(shiftWidth.value, '160', 'Enter clamps out-of-range widths before saving');
+    equal(w.lastCall('setInputOption').args, ['cursorShiftWidth', '160', w.token], 'Enter never saves an out-of-range width');
+    shiftWidth.listeners.find(l => l.type === 'keydown').handler({ key: 'Tab', preventDefault: () => {} });
+    equal(w.lastCall('setInputOption').args, ['cursorShiftWidth', '160', w.token], 'non-Enter keys leave saving to change');
     w.push({ ...BASE_STATE, cursorShiftWidth: 120 });
     equal(w.$('cursorShiftWidth').value, '120', 'cursor Shift width renders saved state');
-    equal(w.$('cursorShiftWidthOut').textContent, '120 px', 'cursor Shift width unit renders on state push');
+    w.push({ ...BASE_STATE, cursorShiftWidth: 999 });
+    equal(w.$('cursorShiftWidth').value, '160', 'out-of-range saved state clamps on render');
 });
 
 test('1.5 T9 extras: save all symbols and reject over-limit without losing draft', () => {

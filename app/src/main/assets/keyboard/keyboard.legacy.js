@@ -860,8 +860,7 @@ var __name = (target, value) => __defProp(target, "name", { value, configurable:
     "\u624B\u5199\u8BC6\u522B\u5931\u8D25": "Handwriting recognition failed",
     "\u624B\u5199": "Handwriting",
     "\u9690\u85CF\u5B57\u6BCD\u533A": "Hide letter keys",
-    "\u663E\u793A\u5B57\u6BCD\u533A": "Show letter keys",
-    "\u5DF2\u9009\u4E2D\u6587\u5B57\uFF0C\u8F93\u5165\u5DF2\u9501\u5B9A": "Text selected \u2014 input is locked"
+    "\u663E\u793A\u5B57\u6BCD\u533A": "Show letter keys"
   };
   function t(source, ...values) {
     const pattern = uiLocale === "en" ? UI_EN[source] || source : source;
@@ -880,7 +879,7 @@ var __name = (target, value) => __defProp(target, "name", { value, configurable:
     });
   }
   __name(translateStaticUi, "translateStaticUi");
-  const KEYBOARD_VERSION = "3.76.44";
+  const KEYBOARD_VERSION = "3.76.45";
   const CURSOR_HOLD_DELAY_MS = 350;
   const CURSOR_REPEAT_MS = 80;
   const isShortCode = /* @__PURE__ */ __name((text) => /^[0-9]{1,6}$/.test(text), "isShortCode");
@@ -2349,7 +2348,6 @@ var __name = (target, value) => __defProp(target, "name", { value, configurable:
       this.pickOnceDiscarding = false;
       this.pickOnceSuppressAssoc = false;
       this.selectionLocked = false;
-      this._selectionNoticeAt = -Infinity;
       this.candidateCursorSelecting = false;
       this.cursorShiftWidth = 38;
       this.hideSide = "left";
@@ -13948,18 +13946,10 @@ var __name = (target, value) => __defProp(target, "name", { value, configurable:
       this._keyNoteTimer = setTimeout(() => tip.remove(), this.noticeDuration(tip, 1600));
     }
     /** 选中文字保护（原生选区非折叠时锁定输入，防移动端误触把选中
-     *  文字替换/删除）。输入入口据此拦下请求并提示；光标移动/复制/
-     *  收起键盘不受影响。 */
+     *  文字替换/删除）。输入入口据此拦下请求；按键置灰已表达不可用，
+     *  不弹通知；光标移动/复制/收起键盘不受影响。 */
     selectionBlocksInput() {
-      if (!this.selectionLocked) return false;
-      this.notifySelectionBlocked();
-      return true;
-    }
-    notifySelectionBlocked() {
-      const now = Date.now();
-      if (now - (this._selectionNoticeAt || 0) < 400) return;
-      this._selectionNoticeAt = now;
-      this.showToast(t("\u5DF2\u9009\u4E2D\u6587\u5B57\uFF0C\u8F93\u5165\u5DF2\u9501\u5B9A"));
+      return !!this.selectionLocked;
     }
     onSelectionLock(locked) {
       const next = !!locked;
@@ -13970,7 +13960,6 @@ var __name = (target, value) => __defProp(target, "name", { value, configurable:
         this.pickOncePending = false;
         this.pickOnceDiscarding = false;
         this.pickOnceSuppressAssoc = false;
-        this.notifySelectionBlocked();
       }
     }
     showToast(message) {

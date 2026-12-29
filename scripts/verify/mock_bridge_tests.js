@@ -13698,8 +13698,13 @@ test('selection lock: hello selectionLocked blocks every text input but keeps cu
     world.engineState({ mode: 'pinyin', revision: 1, composing: '', rawInput: '', candidates: [], hasNextPage: false });
     equal(world.document.body.classList.contains('selection-locked'), true,
         'body marks the locked state');
-    equal(world.$('toast').textContent, '已选中文字，输入已锁定',
-        'locking explains itself with a toast');
+    equal(world.$('toast').classList.contains('open'), false,
+        'locking never pops a toast (keys turn grey instead)');
+    equal(kb.selectionBlocksInput(), true, 'selectionBlocksInput mirrors the lock');
+    equal(kb.selectionBlocksInput(), true, 'repeated blocked input stays silent');
+    equal(world.$('toast').classList.contains('open'), false,
+        'blocked input never opens the toast');
+    equal(world.$('toast').textContent, '', 'no lock notice text is pushed');
 
     world.native.reset();
     world.tap(world.key('q'));
@@ -13765,7 +13770,10 @@ test('selection lock: onSelectionLock toggles, resets pending pick-once latches,
     kb.sendKey('a');
     kb.sendKey('b');
     equal(world.native.of('key').length, 0, 'keys blocked while locked');
-    equal(world.$('toast').classList.contains('open'), true, 'blocked press shows the lock hint');
+    equal(world.$('toast').classList.contains('open'), false, 'blocked press shows no toast');
+    equal(world.$('toast').textContent, '', 'blocked press writes no notice text');
+    equal(world.document.body.classList.contains('selection-locked'), true,
+        'body keeps the greyed-keys marker while locked');
     F.onSelectionLock(false);
     world.hello({ selectionLocked: true });
     world.native.reset();

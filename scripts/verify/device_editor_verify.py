@@ -68,7 +68,7 @@ def main():
 
     # Switching mode after focusing the selection fixture would restart the
     # editor and collapse its range.
-    # Selection lock (3.76.44): a non-collapsed range freezes every text
+    # Selection lock (3.76.44+, grey keys since 3.76.45): a non-collapsed range freezes every text
     # producing input so an accidental keypad touch cannot overwrite the
     # selected text; only a cursor move (which collapses the range) unlocks.
     kb = focus_fixture("feelime-selection-input")
@@ -81,6 +81,24 @@ def main():
             break
         time.sleep(0.3)
     record("selection lock engages while a range is selected", lock_on, repr(lock_on))
+    gray_json = d.devtools_eval(
+        "(() => { const k = document.querySelector('#qwertyLayer .kb-key');"
+        " const t = document.querySelector('#candidates [data-cursor-key=\"left\"]');"
+        " if (!k || !t) return null;"
+        " const ks = getComputedStyle(k); const ts = getComputedStyle(t);"
+        " return JSON.stringify({keyOpacity: parseFloat(ks.opacity), keyFilter: ks.filter,"
+        " toolOpacity: parseFloat(ts.opacity),"
+        " toastOpen: document.getElementById('toast').classList.contains('open')}); })()"
+    )
+    gray = __import__("json").loads(gray_json) if gray_json else {}
+    record(
+        "locked keys turn grey without a toast while cursor tools stay active",
+        gray.get("toastOpen") is False
+        and gray.get("keyOpacity", 1) < 0.6
+        and "grayscale" in (gray.get("keyFilter") or "")
+        and gray.get("toolOpacity", 0) >= 0.99,
+        repr(gray),
+    )
     d.press(kb, "<backspace>", 0.4)
     d.press(kb, "e", 0.4)
     d.press(kb, "<space>", 0.4)
@@ -91,6 +109,10 @@ def main():
         locked_text == "abcd",
         repr(locked_text),
     )
+    after_toast = d.devtools_eval(
+        "document.getElementById('toast').classList.contains('open')"
+    )
+    record("blocked locked presses stay silent (no toast)", after_toast is False, repr(after_toast))
     d.devtools_eval(
         "(() => { const b = document.querySelector('#candidates [data-cursor-key=\"left\"]');"
         " if (!b) return false; b.click(); return true; })()"
