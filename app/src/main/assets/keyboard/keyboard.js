@@ -537,7 +537,7 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
         });
     }
 
-    const KEYBOARD_VERSION = '3.76.45';
+    const KEYBOARD_VERSION = '3.76.46';
     // 光标工具按住连发：按下后先等初始延迟，再按固定节拍连续移动光标。
     const CURSOR_HOLD_DELAY_MS = 350;
     const CURSOR_REPEAT_MS = 80;
@@ -5276,8 +5276,11 @@ const TOOLBAR_DEFAULT = { left: ['ctrl', 'ime'], right: ['clipboard', 'favorites
 
         /** 按键声音/触感（issue #5 问题 2）：开关在设置页、默认全关，
          * 原生按偏好决定发声/振动。走 call() 门闸：桥未就绪不发；
-         * 旧 APK 无此通道时 typeof 守卫静默跳过。 */
-        nativeKeyFeedback() {
+         * 旧 APK 无此通道时 typeof 守卫静默跳过。
+         * 选中文字锁定期间按键已置灰不可用，不再出声/震动（光标工具与
+         * Shift 切换仍可用，调用处传 allowWhileLocked=true 保留反馈）。 */
+        nativeKeyFeedback(allowWhileLocked = false) {
+            if (this.selectionLocked && !allowWhileLocked) return;
             this.call(() => {
                 if (typeof Native.keyFeedback === 'function') {
                     Native.keyFeedback(this.token);
@@ -11342,7 +11345,8 @@ const TOOLBAR_DEFAULT = { left: ['ctrl', 'ime'], right: ['clipboard', 'favorites
                 left: 'ArrowLeft', right: 'ArrowRight',
             }[way];
             if (!key) return;
-            this.nativeKeyFeedback();
+            // 光标移动在选中锁定期间仍可用，保留按键反馈。
+            this.nativeKeyFeedback(true);
             if (selecting) {
                 this.sendCombo(['Shift', key]);
             } else if (typeof Native.editorCursor === 'function') {
@@ -13447,7 +13451,8 @@ const TOOLBAR_DEFAULT = { left: ['ctrl', 'ime'], right: ['clipboard', 'favorites
                 if (key === 'shift') b.setAttribute('aria-pressed', String(!!this.candidateCursorSelecting));
                 if (key === 'shift') {
                     b.addEventListener('click', () => {
-                        this.nativeKeyFeedback();
+                        // 选中锁定期间 Shift 工具仍可切换，保留按键反馈。
+                        this.nativeKeyFeedback(true);
                         this.candidateCursorSelecting = !this.candidateCursorSelecting;
                         this.renderCandidateCursorTools();
                         return;

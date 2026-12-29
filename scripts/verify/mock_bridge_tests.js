@@ -13709,17 +13709,23 @@ test('selection lock: hello selectionLocked blocks every text input but keeps cu
     world.native.reset();
     world.tap(world.key('q'));
     equal(world.native.of('key').length, 0, 'letter key blocked while text is selected');
+    equal(world.native.of('keyFeedback').length, 0, 'greyed letter key is silent (no sound/vibration)');
     world.tap(world.$('spaceKey'));
     equal(world.native.of('space').length + world.native.of('hwSpace').length, 0,
         'space blocked while text is selected');
+    equal(world.native.of('keyFeedback').length, 0, 'greyed space key is silent too');
     world.tap(world.$('enterKey'));
     equal(world.native.of('enter').length + world.native.of('hwEnter').length, 0,
         'enter blocked while text is selected');
+    equal(world.native.of('keyFeedback').length, 0, 'greyed enter key is silent too');
     const backspace = world.document.querySelector('#qwertyLayer [data-role="backspace"]');
     assert(backspace, 'backspace key exists');
     world.tap(backspace);
     equal(world.native.of('backspace').length + world.native.of('hwBackspace').length +
         world.native.of('backspaceGestureBegin').length, 0, 'backspace blocked while text is selected');
+    equal(world.native.of('keyFeedback').length, 0, 'greyed backspace is silent too');
+    world.tap(world.key('a'));
+    equal(world.native.of('keyFeedback').length, 0, 'second greyed press stays silent');
 
     kb.sendSymbol('，');
     kb.commitInkCandidate({ text: '字' });
@@ -13741,8 +13747,11 @@ test('selection lock: hello selectionLocked blocks every text input but keeps cu
     world.native.reset();
     world.tap(tool('left'));
     equal(world.native.of('editorCursor').length, 1, 'cursor key still moves (can leave the selection)');
+    equal(world.native.of('keyFeedback').length, 1, 'cursor tool keeps its key feedback while locked');
     equal(world.native.of('key').length + world.native.of('commitText').length, 0,
         'cursor key never edits text');
+    world.tap(tool('shift'));
+    equal(world.native.of('keyFeedback').length, 2, 'cursor Shift toggle also keeps its feedback');
 
     F.onSelectionLock(false);
     equal(world.document.body.classList.contains('selection-locked'), false,
@@ -13751,6 +13760,7 @@ test('selection lock: hello selectionLocked blocks every text input but keeps cu
     world.tap(world.key('q'));
     equal(world.native.of('key').length, 1, 'letter input resumes after unlock');
     equal(world.native.of('key')[0].args[0], 'q', 'forwarded key carries the letter');
+    equal(world.native.of('keyFeedback').length, 1, 'key feedback resumes after unlock');
 });
 
 test('selection lock: onSelectionLock toggles, resets pending pick-once latches, and hello restores lock', () => {
