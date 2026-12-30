@@ -537,7 +537,7 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
         });
     }
 
-    const KEYBOARD_VERSION = '3.76.49';
+    const KEYBOARD_VERSION = '3.76.51';
     // 光标工具按住连发：按下后先等初始延迟，再按固定节拍连续移动光标。
     const CURSOR_HOLD_DELAY_MS = 350;
     const CURSOR_REPEAT_MS = 80;
@@ -1964,6 +1964,7 @@ const TOOLBAR_DEFAULT = { left: ['ctrl', 'ime'], right: ['clipboard', 'favorites
             this.bottomSymSplit = false;
             this.numberFirst = false;
             this.bottomCtrlKey = true;
+            this.bottomCtrlDown = false;
             this.inkPinyin = true;
             this.clipSuggestion = null;
             this.clipboardSuggestion = true;
@@ -2804,10 +2805,13 @@ const TOOLBAR_DEFAULT = { left: ['ctrl', 'ime'], right: ['clipboard', 'favorites
             // bottom Ctrl key (bottomCtrlKey, default on). Runs before the
             // selection-lock return so Ctrl+C/Ctrl+A stay usable on a range
             // (native key-event gate allows only those two while locked).
-            const stickyArmed = this.sticky &&
-                Object.keys(this.sticky).some(name => this.sticky[name]);
+            const bottomCtrlDown = !!(this.bottomCtrlKey && this.bottomCtrlDown);
+            const stickyArmed = bottomCtrlDown || (this.sticky &&
+                Object.keys(this.sticky).some(name => this.sticky[name]));
             if (stickyArmed) {
-                const mods = Object.keys(this.sticky).filter(name => this.sticky[name]);
+                const mods = (this.sticky ? Object.keys(this.sticky).filter(name => this.sticky[name]) : [])
+                    .filter(name => !(bottomCtrlDown && name === 'Ctrl'));
+                if (bottomCtrlDown) mods.push('Ctrl');
                 // The qwerty shift's armed state joins as the SHIFT meta
                 // bit (design §11): Ctrl sticky + shift + letter = Ctrl
                 // +Shift+C, Fn + shift = Shift+F-key. It is appended AFTER
@@ -3425,14 +3429,13 @@ const TOOLBAR_DEFAULT = { left: ['ctrl', 'ime'], right: ['clipboard', 'favorites
                 bottom.append(this.specialKey('symbols', t("符号"), () => this.showSymbols(),
                     'kb-mod kb-special kb-unit-9'));
                 bottom.append(this.bottomCtrlKey
-                    ? this.bottomCtrlButton('kb-special kb-bottom-num kb-unit-9', 'numpad')
+                    ? this.bottomCtrlButton('kb-special kb-bottom-num kb-unit-9')
                     : this.specialKey('numpad', '123', () => this.showNumpad(),
                         'kb-special kb-bottom-num kb-unit-9'));
             } else if (this.bottomCtrlKey) {
-                // 123 位置改为 Ctrl（默认开）：点按切换粘滞 Ctrl，下一字母发
-                // Ctrl+字母组合；长按保留原 123 主入口（符号/数字）。
-                bottom.append(this.bottomCtrlButton('kb-wide-2_1 kb-special',
-                    this.numberFirst ? 'symbols' : 'numpad'));
+                // 123 位置改为 Ctrl（默认开）：只作 Ctrl——按住时点亮，另一指
+                // 点字母发 Ctrl+字母组合，松手即失效，无长按等其他功能。
+                bottom.append(this.bottomCtrlButton('kb-wide-2_1 kb-special'));
             } else {
                 bottom.append(this.specialKey('symbols', '123',
                     () => this.numberFirst ? this.showNumpad() : this.showSymbols(),
@@ -5010,19 +5013,27 @@ const TOOLBAR_DEFAULT = { left: ['ctrl', 'ime'], right: ['clipboard', 'favorites
         }
 
         /** 26 键类键盘底行 123 位置的 Ctrl 键（bottomCtrlKey 默认开）。
-         *  点按切换粘滞 Ctrl（点亮后下一字母走 Ctrl+字母组合，组合后自动
-         *  解除）；长按保留原 123 的主入口（非分键模式默认打开数字键盘，
-         *  numberFirst 时打开符号面板；分键模式保留数字键盘入口）。 */
-        bottomCtrlButton(classes, longPress = '') {
-            const button = this.specialKey('bottom-ctrl', 'Ctrl', () => this.toggleBottomCtrl(),
-                classes + ' kb-mod kb-bottom-ctrl', longPress);
-            button.classList.toggle('active', !!(this.sticky && this.sticky.Ctrl));
+         *  只有 Ctrl 一个功能：按住生效，手指按住期间点亮，另一指点字母走
+         *  Ctrl+字母组合；松手立即熄灭/失效。无长按等其他功能。 */
+        bottomCtrlButton(classes) {
+            const button = this.specialKey('bottom-ctrl', 'Ctrl', () => {},
+                classes + ' kb-mod kb-bottom-ctrl');
+            this.bottomCtrlButtonEl = button;
+            const release = () => this.setBottomCtrlDown(false);
+            button.addEventListener('touchstart', () => this.setBottomCtrlDown(true), { passive: true });
+            button.addEventListener('touchend', release, { passive: true });
+            button.addEventListener('touchcancel', release, { passive: true });
+            button.addEventListener('mousedown', () => this.setBottomCtrlDown(true));
+            button.addEventListener('mouseup', release);
+            button.addEventListener('mouseleave', release);
+            button.classList.toggle('active', !!this.bottomCtrlDown);
             return button;
         }
 
-        toggleBottomCtrl() {
-            if (!this.sticky) this.sticky = { Ctrl: false, Alt: false, Meta: false, Fn: false };
-            this.sticky.Ctrl = !this.sticky.Ctrl;
+        setBottomCtrlDown(down) {
+            down = !!down;
+            if (this.bottomCtrlDown === down) return;
+            this.bottomCtrlDown = down;
             this.renderCtrlSticky();
         }
 
@@ -5662,6 +5673,7 @@ const TOOLBAR_DEFAULT = { left: ['ctrl', 'ime'], right: ['clipboard', 'favorites
                 this.pressedKeys.delete(button);
                 button.classList.remove('active-touch');
                 if (button._cancelPress) button._cancelPress();
+                if (button.dataset && button.dataset.role === 'bottom-ctrl') this.setBottomCtrlDown(false);
                 clearTimeout(button._comboTimer);
                 if (this.bubbleButton === button) this.hideKeyBubble();
             }
@@ -5682,6 +5694,7 @@ const TOOLBAR_DEFAULT = { left: ['ctrl', 'ime'], right: ['clipboard', 'favorites
 
         cancelTouches() {
             this.stopCursorHold();
+            if (this.bottomCtrlDown) this.setBottomCtrlDown(false);
             if (this.directFace) this.directFace.cancel();
             this.traceTouch('cancel-all');
             // v2 共用键面有自己的长按计时与触点表：收窗/失焦必须显式
@@ -8624,7 +8637,7 @@ const TOOLBAR_DEFAULT = { left: ['ctrl', 'ime'], right: ['clipboard', 'favorites
                 button.classList.toggle('active', this.sticky[meta]);
             });
             document.querySelectorAll('.kb-bottom-ctrl').forEach(button => {
-                button.classList.toggle('active', !!(this.sticky && this.sticky.Ctrl));
+                button.classList.toggle('active', !!this.bottomCtrlDown);
             });
             this.renderFnLabels();
         }
@@ -15195,8 +15208,9 @@ const TOOLBAR_DEFAULT = { left: ['ctrl', 'ime'], right: ['clipboard', 'favorites
             }
             if (typeof payload.bottomCtrlKey === 'boolean' && payload.bottomCtrlKey !== this.bottomCtrlKey) {
                 this.bottomCtrlKey = payload.bottomCtrlKey;
-                if (!this.bottomCtrlKey && this.sticky) {
-                    this.sticky.Ctrl = false;
+                if (!this.bottomCtrlKey) {
+                    this.bottomCtrlDown = false;
+                    if (this.sticky) this.sticky.Ctrl = false;
                     this.renderCtrlSticky();
                 }
                 this.rerenderLangKeys();
@@ -16607,6 +16621,7 @@ const TOOLBAR_DEFAULT = { left: ['ctrl', 'ime'], right: ['clipboard', 'favorites
             closeFreq: keyboard.closeFreq,
             noRepeatBackspace: keyboard.noRepeatBackspace,
             bottomCtrlKey: keyboard.bottomCtrlKey,
+            bottomCtrlDown: keyboard.bottomCtrlDown,
             lettersVisible: keyboard.lettersVisible,
             candidateMoveCode: keyboard.candidateMoveCode(),
             candidateCursorSelecting: keyboard.candidateCursorSelecting,

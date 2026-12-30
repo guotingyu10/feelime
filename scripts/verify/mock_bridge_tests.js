@@ -13893,52 +13893,80 @@ test('selection lock: onSelectionLock toggles, resets pending pick-once latches,
     equal(world.native.of('key').length, 0, 'hello selectionLocked locks input again');
 });
 
-test('bottom Ctrl key: default on replaces bottom 123 with sticky Ctrl, long-press keeps entry, off restores 123', () => {
+test('bottom Ctrl key: default on replaces bottom 123 with hold-to-arm Ctrl, long-press keeps entry, off restores 123', () => {
     const world = fresh({ mode: 'pinyin' });
     const bottom = () => [...world.document.querySelectorAll('#qwertyLayer .kb-row')].pop();
     let ctrl = bottom().querySelector('.kb-bottom-ctrl');
     assert(ctrl, 'default bottom row renders the Ctrl key');
     equal(ctrl.textContent, 'Ctrl', 'bottom key label is Ctrl');
     equal(ctrl.dataset.role, 'bottom-ctrl', 'stable bottom-ctrl role');
-    equal(ctrl.dataset.lp, 'numpad', 'long-press keeps the numpad entry (default numberFirst off)');
+    equal(ctrl.dataset.lp || '', '', 'Ctrl key has no long-press action at all');
     equal([...bottom().querySelectorAll('.kb-special')].some(el => el.textContent === '123'), false,
         'bottom 123 key is replaced by default');
+
+    // 按住生效：按住期间点亮，另一指点字母发 Ctrl+字母；松手即失效。
+    // 第二根手指点字母时 event.touches 同时含 Ctrl 指（多指），不能触发
+    // 「全新手势」的 cancelTouches。
+    const tapWhileHeld = letter => {
+        const ctrlTouch = { identifier: 101, clientX: 20, clientY: 20 };
+        const letterTouch = { identifier: 102, clientX: 20, clientY: 20 };
+        world.dispatch(letter, 'touchstart', 20, 20,
+            { touches: [ctrlTouch, letterTouch], changedTouches: [letterTouch] });
+        world.dispatch(letter, 'touchend', 20, 20,
+            { touches: [ctrlTouch], changedTouches: [letterTouch] });
+    };
     world.native.reset();
-    world.tap(ctrl);
-    assert(ctrl.classList.contains('active'), 'tap arms sticky Ctrl');
-    equal(world.native.of('keyEventPhysical').length, 0, 'arming alone sends no key');
-    world.tap(world.key('c'));
-    const ev = world.native.of('keyEventPhysical');
-    equal(ev.length, 1, 'next letter rides the physical combo channel');
+    world.touchDown(ctrl);
+    assert(ctrl.classList.contains('active'), 'holding Ctrl lights it up');
+    equal(world.native.of('keyEventPhysical').length, 0, 'holding alone sends no key');
+    tapWhileHeld(world.key('c'));
+    let ev = world.native.of('keyEventPhysical');
+    equal(ev.length, 1, 'letter while held rides the physical combo channel');
     equal(ev[0].args[0], 31, 'KEYCODE_C');
     equal(ev[0].args[1], 0x1000, 'META_CTRL');
     equal(world.native.of('key').length, 0, 'letter never leaks to the engine');
-    assert(!ctrl.classList.contains('active'), 'sticky Ctrl cleared after the combo');
+    assert(ctrl.classList.contains('active'), 'still lit while the finger stays down');
+    // 继续按住可以连续发多个组合键。
+    tapWhileHeld(world.key('v'));
+    ev = world.native.of('keyEventPhysical');
+    equal(ev.length, 2, 'second letter while held also sends a combo');
+    equal(ev[1].args[0], 50, 'KEYCODE_V');
+    world.touchUp(ctrl);
+    assert(!ctrl.classList.contains('active'), 'releasing Ctrl clears it');
+    world.native.reset();
+    world.tap(world.key('c'));
+    equal(world.native.of('keyEventPhysical').length, 0, 'released Ctrl no longer applies to later letters');
+    equal(world.native.of('key').length, 1, 'plain letter falls through to the engine');
+    equal(world.native.of('key')[0].args[0], 'c', 'plain letter text');
 
-    // 选区锁定下 Ctrl+C 仍放行（原生只放行 Ctrl+C/A 与光标键）。
+    // 选区锁定下按住 Ctrl+C 仍放行（原生只放行 Ctrl+C/A 与光标键）。
     world.context.window.Feelime.onSelectionLock(true);
     world.native.reset();
-    world.tap(ctrl);
+    ctrl = bottom().querySelector('.kb-bottom-ctrl');
+    world.touchDown(ctrl);
     assert(ctrl.classList.contains('active'), 'Ctrl still arms while a selection is locked');
-    world.tap(world.key('c'));
+    tapWhileHeld(world.key('c'));
     equal(world.native.of('keyEventPhysical').length, 1, 'Ctrl+C passes the selection lock');
     equal(world.native.of('keyEventPhysical')[0].args[0], 31, 'Ctrl+C keycode while locked');
+    world.touchUp(ctrl);
+    assert(!ctrl.classList.contains('active'), 'Ctrl clears on release while locked');
     world.context.window.Feelime.onSelectionLock(false);
 
-    // 再点一次点亮、再点一次熄灭。
+    // Ctrl 键只有 Ctrl 一个功能：按住超过长按阈值不弹任何面板，仍只作 Ctrl，
+    // 松手后不残留点亮态。
     ctrl = bottom().querySelector('.kb-bottom-ctrl');
-    world.tap(ctrl);
-    assert(ctrl.classList.contains('active'), 'second tap arms again');
-    world.tap(ctrl);
-    assert(!ctrl.classList.contains('active'), 'tapping again disarms');
-
-    // 长按保留原 123 主入口（默认打开数字键盘，不误触 Ctrl）。
     world.touchDown(ctrl);
-    world.clock.advance(360);
+    assert(ctrl.classList.contains('active'), 'holding lights up immediately');
+    world.clock.advance(600);
+    assert(world.$('numPadLayer').hidden, 'long hold opens no numpad');
+    assert(world.$('symbolLayer').hidden, 'long hold opens no symbol panel');
+    assert(ctrl.classList.contains('active'), 'Ctrl stays armed while held past the old long-press delay');
+    world.native.reset();
+    tapWhileHeld(world.key('a'));
+    equal(world.native.of('keyEventPhysical').length, 1, 'hold past 600ms still sends Ctrl+A');
+    equal(world.native.of('keyEventPhysical')[0].args[0], 29, 'KEYCODE_A');
     world.touchUp(ctrl);
-    assert(!world.$('numPadLayer').hidden, 'long-press opens the nine-pad');
-    assert(!ctrl.classList.contains('active'), 'long-press never arms Ctrl');
-    world.context.window.Feelime.resetToHome();
+    assert(!ctrl.classList.contains('active'), 'release after long hold leaves Ctrl unlit');
 
     // 关闭开关：底行恢复 123 键，点按打开符号面板。
     world.hello({ bottomCtrlKey: false, mode: 'pinyin' });
@@ -13950,30 +13978,32 @@ test('bottom Ctrl key: default on replaces bottom 123 with sticky Ctrl, long-pre
     assert(!world.$('symbolLayer').hidden, 'restored 123 opens the symbol panel');
     world.context.window.Feelime.resetToHome();
 
-    // 重新开启；若此时有已点亮的 Ctrl，关闭开关必须清掉。
+    // 重新开启；按住期间关闭开关必须清掉按住态。
     world.hello({ bottomCtrlKey: true, mode: 'pinyin' });
     ctrl = bottom().querySelector('.kb-bottom-ctrl');
     assert(ctrl, 're-enabled renders Ctrl again');
-    world.tap(ctrl);
-    assert(ctrl.classList.contains('active'), 'Ctrl armed before disable');
+    world.touchDown(ctrl);
+    assert(ctrl.classList.contains('active'), 'Ctrl held before disable');
     world.hello({ bottomCtrlKey: false, mode: 'pinyin' });
     world.hello({ bottomCtrlKey: true, mode: 'pinyin' });
     assert(!bottom().querySelector('.kb-bottom-ctrl').classList.contains('active'),
-        'disabling the switch clears an armed Ctrl');
+        'disabling the switch clears a held Ctrl');
+    world.touchUp(ctrl);
 });
 
-test('bottom Ctrl key in split mode replaces the 123 half and keeps numpad on long-press', () => {
+test('bottom Ctrl key in split mode replaces the 123 half and has no long-press', () => {
     const world = fresh({ bottomCtrlKey: true, bottomSymSplit: true, mode: 'pinyin' });
     const bottom = [...world.document.querySelectorAll('#qwertyLayer .kb-row')].pop();
     assert([...bottom.querySelectorAll('.kb-special')].some(el => el.textContent === '符号'),
         'split keeps the symbols key');
     const ctrl = bottom.querySelector('.kb-bottom-ctrl');
     assert(ctrl, 'split 123 half becomes Ctrl');
-    equal(ctrl.dataset.lp, 'numpad', 'long-press opens the number pad');
+    equal(ctrl.dataset.lp || '', '', 'split Ctrl has no long-press action');
     world.touchDown(ctrl);
-    world.clock.advance(360);
+    world.clock.advance(600);
+    assert(world.$('numPadLayer').hidden, 'split Ctrl long hold opens no numpad');
     world.touchUp(ctrl);
-    assert(!world.$('numPadLayer').hidden, 'split long-press reaches the nine-pad');
+    assert(!ctrl.classList.contains('active'), 'split Ctrl clears on release');
 });
 
 console.log(`\n== mock-bridge suite: ${passed} passed, ${failed} failed` +

@@ -879,7 +879,7 @@ var __name = (target, value) => __defProp(target, "name", { value, configurable:
     });
   }
   __name(translateStaticUi, "translateStaticUi");
-  const KEYBOARD_VERSION = "3.76.49";
+  const KEYBOARD_VERSION = "3.76.51";
   const CURSOR_HOLD_DELAY_MS = 350;
   const CURSOR_REPEAT_MS = 80;
   const isShortCode = /* @__PURE__ */ __name((text) => /^[0-9]{1,6}$/.test(text), "isShortCode");
@@ -2335,6 +2335,7 @@ var __name = (target, value) => __defProp(target, "name", { value, configurable:
       this.bottomSymSplit = false;
       this.numberFirst = false;
       this.bottomCtrlKey = true;
+      this.bottomCtrlDown = false;
       this.inkPinyin = true;
       this.clipSuggestion = null;
       this.clipboardSuggestion = true;
@@ -2925,9 +2926,11 @@ var __name = (target, value) => __defProp(target, "name", { value, configurable:
       return this.isChineseMode() || this.mode === "flypy";
     }
     sendKey(key) {
-      const stickyArmed = this.sticky && Object.keys(this.sticky).some((name) => this.sticky[name]);
+      const bottomCtrlDown = !!(this.bottomCtrlKey && this.bottomCtrlDown);
+      const stickyArmed = bottomCtrlDown || this.sticky && Object.keys(this.sticky).some((name) => this.sticky[name]);
       if (stickyArmed) {
-        const mods = Object.keys(this.sticky).filter((name) => this.sticky[name]);
+        const mods = (this.sticky ? Object.keys(this.sticky).filter((name) => this.sticky[name]) : []).filter((name) => !(bottomCtrlDown && name === "Ctrl"));
+        if (bottomCtrlDown) mods.push("Ctrl");
         const shiftMod = this.shift ? ["Shift"] : [];
         const fnLabel = this.sticky.Fn ? FN_KEYS[key] : null;
         if (fnLabel) {
@@ -3395,17 +3398,14 @@ var __name = (target, value) => __defProp(target, "name", { value, configurable:
             () => this.showSymbols(),
             "kb-mod kb-special kb-unit-9"
           ));
-          bottom.append(this.bottomCtrlKey ? this.bottomCtrlButton("kb-special kb-bottom-num kb-unit-9", "numpad") : this.specialKey(
+          bottom.append(this.bottomCtrlKey ? this.bottomCtrlButton("kb-special kb-bottom-num kb-unit-9") : this.specialKey(
             "numpad",
             "123",
             () => this.showNumpad(),
             "kb-special kb-bottom-num kb-unit-9"
           ));
         } else if (this.bottomCtrlKey) {
-          bottom.append(this.bottomCtrlButton(
-            "kb-wide-2_1 kb-special",
-            this.numberFirst ? "symbols" : "numpad"
-          ));
+          bottom.append(this.bottomCtrlButton("kb-wide-2_1 kb-special"));
         } else {
           bottom.append(this.specialKey(
             "symbols",
@@ -4784,23 +4784,31 @@ var __name = (target, value) => __defProp(target, "name", { value, configurable:
       return button;
     }
     /** 26 键类键盘底行 123 位置的 Ctrl 键（bottomCtrlKey 默认开）。
-     *  点按切换粘滞 Ctrl（点亮后下一字母走 Ctrl+字母组合，组合后自动
-     *  解除）；长按保留原 123 的主入口（非分键模式默认打开数字键盘，
-     *  numberFirst 时打开符号面板；分键模式保留数字键盘入口）。 */
-    bottomCtrlButton(classes, longPress = "") {
+     *  只有 Ctrl 一个功能：按住生效，手指按住期间点亮，另一指点字母走
+     *  Ctrl+字母组合；松手立即熄灭/失效。无长按等其他功能。 */
+    bottomCtrlButton(classes) {
       const button = this.specialKey(
         "bottom-ctrl",
         "Ctrl",
-        () => this.toggleBottomCtrl(),
-        classes + " kb-mod kb-bottom-ctrl",
-        longPress
+        () => {
+        },
+        classes + " kb-mod kb-bottom-ctrl"
       );
-      button.classList.toggle("active", !!(this.sticky && this.sticky.Ctrl));
+      this.bottomCtrlButtonEl = button;
+      const release = /* @__PURE__ */ __name(() => this.setBottomCtrlDown(false), "release");
+      button.addEventListener("touchstart", () => this.setBottomCtrlDown(true), { passive: true });
+      button.addEventListener("touchend", release, { passive: true });
+      button.addEventListener("touchcancel", release, { passive: true });
+      button.addEventListener("mousedown", () => this.setBottomCtrlDown(true));
+      button.addEventListener("mouseup", release);
+      button.addEventListener("mouseleave", release);
+      button.classList.toggle("active", !!this.bottomCtrlDown);
       return button;
     }
-    toggleBottomCtrl() {
-      if (!this.sticky) this.sticky = { Ctrl: false, Alt: false, Meta: false, Fn: false };
-      this.sticky.Ctrl = !this.sticky.Ctrl;
+    setBottomCtrlDown(down) {
+      down = !!down;
+      if (this.bottomCtrlDown === down) return;
+      this.bottomCtrlDown = down;
       this.renderCtrlSticky();
     }
     // ---- #H 硬件键盘：hwKey 串行队列 + revision 屏障（design
@@ -5341,6 +5349,7 @@ var __name = (target, value) => __defProp(target, "name", { value, configurable:
         this.pressedKeys.delete(button);
         button.classList.remove("active-touch");
         if (button._cancelPress) button._cancelPress();
+        if (button.dataset && button.dataset.role === "bottom-ctrl") this.setBottomCtrlDown(false);
         clearTimeout(button._comboTimer);
         if (this.bubbleButton === button) this.hideKeyBubble();
       }
@@ -5359,6 +5368,7 @@ var __name = (target, value) => __defProp(target, "name", { value, configurable:
     }
     cancelTouches() {
       this.stopCursorHold();
+      if (this.bottomCtrlDown) this.setBottomCtrlDown(false);
       if (this.directFace) this.directFace.cancel();
       this.traceTouch("cancel-all");
       if (this.directFace && typeof this.directFace.cancel === "function") {
@@ -7812,7 +7822,7 @@ var __name = (target, value) => __defProp(target, "name", { value, configurable:
         button.classList.toggle("active", this.sticky[meta]);
       });
       document.querySelectorAll(".kb-bottom-ctrl").forEach((button) => {
-        button.classList.toggle("active", !!(this.sticky && this.sticky.Ctrl));
+        button.classList.toggle("active", !!this.bottomCtrlDown);
       });
       this.renderFnLabels();
     }
@@ -13256,8 +13266,9 @@ var __name = (target, value) => __defProp(target, "name", { value, configurable:
       }
       if (typeof payload.bottomCtrlKey === "boolean" && payload.bottomCtrlKey !== this.bottomCtrlKey) {
         this.bottomCtrlKey = payload.bottomCtrlKey;
-        if (!this.bottomCtrlKey && this.sticky) {
-          this.sticky.Ctrl = false;
+        if (!this.bottomCtrlKey) {
+          this.bottomCtrlDown = false;
+          if (this.sticky) this.sticky.Ctrl = false;
           this.renderCtrlSticky();
         }
         this.rerenderLangKeys();
@@ -14311,6 +14322,7 @@ var __name = (target, value) => __defProp(target, "name", { value, configurable:
       closeFreq: keyboard.closeFreq,
       noRepeatBackspace: keyboard.noRepeatBackspace,
       bottomCtrlKey: keyboard.bottomCtrlKey,
+      bottomCtrlDown: keyboard.bottomCtrlDown,
       lettersVisible: keyboard.lettersVisible,
       candidateMoveCode: keyboard.candidateMoveCode(),
       candidateCursorSelecting: keyboard.candidateCursorSelecting,
