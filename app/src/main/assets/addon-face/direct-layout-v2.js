@@ -164,7 +164,8 @@
             if (!s) return;
             if (s.holdTimer) clearTimeout(s.holdTimer);
             if (s.repeatTimer) clearInterval(s.repeatTimer);
-            s.holdTimer = s.repeatTimer = null;
+            if (s.pressTimer) clearTimeout(s.pressTimer);
+            s.holdTimer = s.repeatTimer = s.pressTimer = null;
             finishMotion(s);
             if (s.spaceHold) s.spaceHold.end(true);
             if (opts.onRelease) opts.onRelease(s.key, s.keyEl);
@@ -270,6 +271,8 @@
                 motion: null,
                 direction: null,
                 repeatTimer: null,
+                pressTimer: null,
+                pressCancelled: false,
             };
             sessions[s.id] = s;
             keyEl.classList.add('active-touch');
@@ -285,11 +288,22 @@
                     }
                 }, 350);
             }
-            if (!hold && inherited(key) && isBackspace(key) && (!opts.repeatBackspace || opts.repeatBackspace())) {
-                s.holdTimer = setTimeout(function () {
-                    s.consumed = true;
-                    s.repeatTimer = setInterval(function () { apply(key, 'hold', key.tap, null); }, 75);
-                }, holdMs + 40);
+            if (!hold && inherited(key) && isBackspace(key)) {
+                if (opts.repeatBackspace && opts.repeatBackspace() === false) {
+                    // 不连续输入退格键（默认开）：按下即删一次、按住不连发、
+                    // 抬手不补发；左滑等手势接管（位移 > 12px）时撤销本次按下删除。
+                    s.pressTimer = setTimeout(function () {
+                        if (destroyed || sessions[s.id] !== s || s.pressCancelled) return;
+                        s.pressTimer = null;
+                        s.consumed = true;
+                        apply(key, 'tap', key.tap, null);
+                    }, 40);
+                } else {
+                    s.holdTimer = setTimeout(function () {
+                        s.consumed = true;
+                        s.repeatTimer = setInterval(function () { apply(key, 'hold', key.tap, null); }, 75);
+                    }, holdMs + 40);
+                }
             }
             if ((hold && hold.type === 'none') || (!hold && !inherited(key))) {
                 s.holdTimer = setTimeout(function () {
@@ -341,6 +355,11 @@
                     return;
                 }
                 var dx = p.x - s.startX, dy = p.y - s.startY;
+                if (s.pressTimer && Math.sqrt(dx*dx+dy*dy) >= 10) {
+                    clearTimeout(s.pressTimer);
+                    s.pressTimer = null;
+                    s.pressCancelled = true;
+                }
                 if (s.spaceHold) { s.spaceHold.move(dy); return; }
                 if (s.motion) { s.motion.move(p.x); return; }
                 if (s.consumed && !s.repeatTimer) return;
@@ -418,6 +437,12 @@
                 delete sessions[s.id];
                 if (s.consumed) {
                     if (popup && popup.ownerId === s.id) closePopup();
+                    return;
+                }
+                if (s.pressCancelled && !s.motion && !s.direction) {
+                    // 轻微移动撤销了按下删除，但没有接成手势：抬手补删一次。
+                    s.consumed = true;
+                    apply(s.key, 'tap', s.key.tap, null);
                     return;
                 }
                 if (s.popupMode) {

@@ -316,7 +316,7 @@ test('backspace repeats while held (390ms then 75ms cadence)', () => {
     equal(world.native.of('backspace').length, before, 'no repeats after release');
 });
 
-test('no-repeat-backspace mode (default on): one press deletes once, next press deletes again', () => {
+test('no-repeat-backspace mode (default on): press deletes once, next press deletes again', () => {
     const world = touchWorld();
     const kb = world.context.testKeyboard;
     const backspace = [...world.document.querySelectorAll('.kb-special')].find(
@@ -328,18 +328,22 @@ test('no-repeat-backspace mode (default on): one press deletes once, next press 
         'v2 direct layout disables backspace repeat through options');
 
     world.touchDown(backspace);
+    world.clock.advance(60);
+    equal(world.native.of('backspace').length, 1, 'press deletes while finger is still down');
     world.clock.advance(400);
     world.clock.advance(600);
-    equal(world.native.of('backspace').length, 0, 'holding never auto-repeats');
+    equal(world.native.of('backspace').length, 1, 'holding never auto-repeats');
     world.touchUp(backspace);
-    equal(world.native.of('backspace').length, 1, 'lift commits exactly one backspace');
+    equal(world.native.of('backspace').length, 1, 'lift does not delete again');
     world.clock.advance(600);
     equal(world.native.of('backspace').length, 1, 'no late repeat after lift');
 
     world.touchDown(backspace);
+    world.clock.advance(60);
+    equal(world.native.of('backspace').length, 2, 're-press deletes while finger is still down');
     world.clock.advance(450);
     world.touchUp(backspace);
-    equal(world.native.of('backspace').length, 2, 're-press deletes one more character');
+    equal(world.native.of('backspace').length, 2, 'still only one deletion per press');
 
     // 关闭模式后长按连发恢复，v2 选项同步打开。
     world.hello({ noRepeatBackspace: false });
@@ -362,11 +366,35 @@ test('no-repeat-backspace mode covers symbol-bar backspace', () => {
     const bs = world.document.querySelector('#symCatBar [data-role="backspace"]');
     assert(bs, 'symbol-bar backspace exists');
     world.touchDown(bs);
+    world.clock.advance(60);
+    equal(world.native.of('backspace').length, 1, 'symbol-bar press deletes immediately');
     world.clock.advance(500);
     world.clock.advance(300);
-    equal(world.native.of('backspace').length, 0, 'symbol-bar hold never repeats');
+    equal(world.native.of('backspace').length, 1, 'symbol-bar hold never repeats');
     world.touchUp(bs);
-    equal(world.native.of('backspace').length, 1, 'symbol-bar lift deletes once');
+    equal(world.native.of('backspace').length, 1, 'symbol-bar lift does not delete again');
+});
+
+test('no-repeat-backspace press-delete yields to left-swipe delete gesture', () => {
+    const world = fresh();
+    const bs = bsKey(world);
+    // 慢速左滑：先按住超过按下删除延时，再越过手势阈值，仍不得多吃一字。
+    world.touchDown(bs, 100, 20);
+    world.clock.advance(20);
+    world.move(bs, 60, 20);
+    world.clock.advance(200);
+    world.touchUp(bs, 60, 20);
+    equal(world.native.of('backspace').length, 0, 'swipe cancels press-delete');
+    equal(world.native.of('backspaceGestureBegin').length, 1, 'gesture session begins');
+    equal(world.native.of('backspaceN').reduce((s, c) => s + c.args[0], 0), 1,
+        'only gesture deletes');
+
+    // 轻微抖动后松手（未成手势）：不得吞掉这一次退格。
+    world.touchDown(bs, 100, 20);
+    world.move(bs, 88, 20);
+    world.clock.advance(100);
+    world.touchUp(bs, 88, 20);
+    equal(world.native.of('backspace').length, 1, 'jittered tap still deletes once');
 });
 
 // ---------------------------------------------------------------- #34 delete gestures
@@ -595,7 +623,9 @@ test('delete gesture: sensitive editor disables the four gestures', () => {
     equal(world.native.of('backspaceGestureBegin').length, 0, 'no session');
     equal(world.native.of('backspaceN').length, 0, 'no deletes');
     equal(world.native.of('backspace').length, 0, 'swipe still suppresses the tap');
-    world.tap(bs); // 普通点按退格不受敏感门闸影响
+    world.touchDown(bs);
+    world.clock.advance(60);
+    world.touchUp(bs); // 普通点按退格不受敏感门闸影响
     equal(world.native.of('backspace').length, 1, 'plain tap still deletes');
 });
 
@@ -3233,7 +3263,10 @@ test('nine-pad commits literally; fn column rides the native bridges', () => {
         'dot stays a literal dot in pinyin');
     world.tap([...layer.querySelectorAll('.num-sym-key')].find(el => el.textContent === '@'));
     equal(world.native.of('commitText').slice(-1)[0].args[0], '@', 'strip commits literally');
-    world.tap(layer.querySelector('[data-role="backspace"]'));
+    const numBs = layer.querySelector('[data-role="backspace"]');
+    world.touchDown(numBs);
+    world.clock.advance(60);
+    world.touchUp(numBs);
     equal(world.native.of('backspace').length, 1, 'backspace rides the bridge');
     world.tap(key('空格'));
     equal(world.native.of('space').length, 1, 'space rides the bridge');
@@ -5762,7 +5795,8 @@ test('custom backspace inherits delete/restore and vertical actions, with explic
     equal(off.native.of('backspaceN').length+off.native.of('deleteBeforeCursor').length,0,'opt-out disables inherited motion actions');
     off.touchDown(plain,100,100);off.clock.advance(1000);off.touchUp(plain,100,100);
     equal(off.native.of('backspace').length,0,'disabled hold does not become a release tap');
-    off.tap(plain);equal(off.native.of('backspace').length,1,'opt-out keeps ordinary tap');
+    off.touchDown(plain,100,100);off.clock.advance(60);off.touchUp(plain,100,100);
+    equal(off.native.of('backspace').length,1,'opt-out keeps ordinary tap');
 });
 
 test('custom key appearance and mode switch labels survive actual rendering', () => {
@@ -10240,7 +10274,9 @@ test('assoc backspace: off by default, on = clears assoc like × (issue #46)', (
         candidates: [], hasNextPage: false });
     w1.assoc(['的', '是']);
     const bs1 = w1.document.querySelector('[data-role="backspace"]');
-    w1.tap(bs1);
+    w1.touchDown(bs1);
+    w1.clock.advance(60);
+    w1.touchUp(bs1);
     const bsCalls1 = w1.native.of('backspace');
     equal(bsCalls1.length, 1, 'default off: backspace reaches the native bridge');
     equal(w1.$('candidates').children.length, 2, 'default off: assoc words stay');
@@ -10252,7 +10288,9 @@ test('assoc backspace: off by default, on = clears assoc like × (issue #46)', (
         candidates: [], hasNextPage: false });
     w2.assoc(['的', '是']);
     const bs2 = w2.document.querySelector('[data-role="backspace"]');
-    w2.tap(bs2);
+    w2.touchDown(bs2);
+    w2.clock.advance(60);
+    w2.touchUp(bs2);
     equal(w2.document.querySelectorAll('#candidates .candidate').length, 0, 'on: assoc words cleared');
     assert(!w2.$('setupButton').hidden, 'on: toolbar restored');
     assert(w2.$('composeClear').hidden, 'on: × retires with the yield');
@@ -10261,7 +10299,10 @@ test('assoc backspace: off by default, on = clears assoc like × (issue #46)', (
     // 组合中不拦：退格是删拼音字母的常规通道。
     w2.engineState({ phase: 'COMPOSING', mode: 'pinyin', revision: 2, composing: 'ni', rawInput: 'ni',
         candidates: [{ text: '你' }], hasNextPage: false });
-    w2.tap(w2.document.querySelector('[data-role="backspace"]'));
+    const bs3 = w2.document.querySelector('[data-role="backspace"]');
+    w2.touchDown(bs3);
+    w2.clock.advance(60);
+    w2.touchUp(bs3);
     equal(w2.native.of('backspace').length, 1, 'composing: backspace deletes as usual');
 });
 
@@ -11404,7 +11445,9 @@ test('delete gesture: handwriting backspace gates gestures on live ink', () => {
     equal(world.native.of('backspaceN').length, 0, 'no editor deletes with ink present');
     // 无笔迹：tap 一次清笔迹（滑动不触发 tap，笔迹只有 tap 能清），
     // 之后同一手势进入四件套会话（dx=-40 过 slop 删一字）。
-    world.tap(bs);
+    world.touchDown(bs);
+    world.clock.advance(60);
+    world.touchUp(bs);
     world.touchDown(bs, 100, 20);
     world.move(bs, 60, 20);
     world.touchUp(bs, 60, 20);
@@ -12022,13 +12065,17 @@ test('handwriting round-4: backspace with ink clears the pad, not the editor', (
         candidates: [{ text: '中', score: 1 }], error: null,
     });
     equal(world.$('candidates').children.length, 1, 'candidate showing');
-    world.tap(bs);
+    world.touchDown(bs);
+    world.clock.advance(60);
+    world.touchUp(bs);
     equal(world.context.window.Feelime.debugState().inkStrokes, 0, 'strokes cleared');
     equal(world.$('candidates').children.length, 0, 'bar cleared with the strokes');
     equal(world.native.of('backspace').length, 0, 'no delete traffic while ink shows');
     assert(!world.$('setupButton').hidden, 'toolbar restored like ×');
     // 无笔迹：照旧走原生删除通道。
-    world.tap(bs);
+    world.touchDown(bs);
+    world.clock.advance(60);
+    world.touchUp(bs);
     equal(world.native.of('backspace').length, 1, 'plain delete on an empty pad');
 });
 

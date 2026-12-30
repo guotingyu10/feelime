@@ -879,7 +879,7 @@ var __name = (target, value) => __defProp(target, "name", { value, configurable:
     });
   }
   __name(translateStaticUi, "translateStaticUi");
-  const KEYBOARD_VERSION = "3.76.47";
+  const KEYBOARD_VERSION = "3.76.48";
   const CURSOR_HOLD_DELAY_MS = 350;
   const CURSOR_REPEAT_MS = 80;
   const isShortCode = /* @__PURE__ */ __name((text) => /^[0-9]{1,6}$/.test(text), "isShortCode");
@@ -5124,6 +5124,9 @@ var __name = (target, value) => __defProp(target, "name", { value, configurable:
       button.dataset.bound = "1";
       let holdTimer = 0;
       let repeatTimer = 0;
+      let pressDeleteTimer = 0;
+      let pressDeleteFired = false;
+      let pressDeleteCancelled = false;
       let longFired = false;
       let press = null;
       const clear = /* @__PURE__ */ __name(() => {
@@ -5131,7 +5134,8 @@ var __name = (target, value) => __defProp(target, "name", { value, configurable:
         if (holdTimer || repeatTimer) this.traceTouch("timer-clear/" + ((_a = press == null ? void 0 : press.id) != null ? _a : "?"));
         clearTimeout(holdTimer);
         clearInterval(repeatTimer);
-        holdTimer = repeatTimer = 0;
+        clearTimeout(pressDeleteTimer);
+        holdTimer = repeatTimer = pressDeleteTimer = 0;
       }, "clear");
       button._cancelRepeat = clear;
       button._cancelPress = () => {
@@ -5147,6 +5151,8 @@ var __name = (target, value) => __defProp(target, "name", { value, configurable:
         }
         event.preventDefault();
         clear();
+        pressDeleteFired = false;
+        pressDeleteCancelled = false;
         this.pressedKeys.add(button);
         button.classList.add("active-touch");
         this.nativeKeyFeedback();
@@ -5186,7 +5192,15 @@ var __name = (target, value) => __defProp(target, "name", { value, configurable:
             }
           }, this.holdMs);
         } else if (button.dataset.lp === "repeat") {
-          if (!(button.dataset.role === "backspace" && this.noRepeatBackspace)) {
+          if (button.dataset.role === "backspace" && this.noRepeatBackspace) {
+            longFired = true;
+            pressDeleteTimer = setTimeout(() => {
+              pressDeleteTimer = 0;
+              if (pressDeleteCancelled || pressDeleteFired) return;
+              pressDeleteFired = true;
+              if (!this.swiping && this.delBase === null) button.click();
+            }, 40);
+          } else {
             holdTimer = setTimeout(() => {
               repeatTimer = setInterval(() => button.click(), 75);
             }, this.holdMs + 40);
@@ -5241,6 +5255,11 @@ var __name = (target, value) => __defProp(target, "name", { value, configurable:
           (item) => item.identifier === press.id
         ) || event.touches[0];
         if (!touch) return;
+        if (pressDeleteTimer && press && Math.hypot(touch.clientX - press.x, touch.clientY - press.y) >= 10) {
+          clearTimeout(pressDeleteTimer);
+          pressDeleteTimer = 0;
+          pressDeleteCancelled = true;
+        }
         const at = document.elementFromPoint && document.elementFromPoint(touch.clientX, touch.clientY);
         if (at !== button && !(at && button.contains(at))) clear();
       }, { passive: true });
@@ -5262,6 +5281,7 @@ var __name = (target, value) => __defProp(target, "name", { value, configurable:
         this.pressedKeys.delete(button);
         button.classList.remove("active-touch");
         this.scheduleHideBubble();
+        const fallbackPressDelete = pressDeleteCancelled && !pressDeleteFired && !options.skipClick && this.delBase === null && !this.swiping && this.bsVertical === 0;
         clear();
         if (ownsPopup) return;
         if ([...event.changedTouches || []].some(
@@ -5272,7 +5292,8 @@ var __name = (target, value) => __defProp(target, "name", { value, configurable:
             button.click();
           }
         } else if (options.skipClick) {
-        } else if (longFired) this._diagNoClick.long += 1;
+        } else if (fallbackPressDelete) button.click();
+        else if (longFired) this._diagNoClick.long += 1;
         else if (this.swiping) this._diagNoClick.swipe += 1;
         else if (this.popup) this._diagNoClick.pop += 1;
         else button.click();

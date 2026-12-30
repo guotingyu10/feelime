@@ -537,7 +537,7 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
         });
     }
 
-    const KEYBOARD_VERSION = '3.76.47';
+    const KEYBOARD_VERSION = '3.76.48';
     // 光标工具按住连发：按下后先等初始延迟，再按固定节拍连续移动光标。
     const CURSOR_HOLD_DELAY_MS = 350;
     const CURSOR_REPEAT_MS = 80;
@@ -5406,6 +5406,9 @@ const TOOLBAR_DEFAULT = { left: ['ctrl', 'ime'], right: ['clipboard', 'favorites
             button.dataset.bound = '1';
             let holdTimer = 0;
             let repeatTimer = 0;
+            let pressDeleteTimer = 0;
+            let pressDeleteFired = false;
+            let pressDeleteCancelled = false;
             let longFired = false;
             // 本键当前按压（touchstart 刷新）：滑离检查与长按弹层的相对
             // 跟手都以它认手指——重叠双指下 event.touches[0] 可能是
@@ -5415,7 +5418,8 @@ const TOOLBAR_DEFAULT = { left: ['ctrl', 'ime'], right: ['clipboard', 'favorites
                 if (holdTimer || repeatTimer) this.traceTouch('timer-clear/' + (press?.id ?? '?'));
                 clearTimeout(holdTimer);
                 clearInterval(repeatTimer);
-                holdTimer = repeatTimer = 0;
+                clearTimeout(pressDeleteTimer);
+                holdTimer = repeatTimer = pressDeleteTimer = 0;
             };
             // Review: the flick layer cancels pending repeats when
             // a swipe takes over the gesture (the finger may stay on the key).
@@ -5433,6 +5437,8 @@ const TOOLBAR_DEFAULT = { left: ['ctrl', 'ime'], right: ['clipboard', 'favorites
                 // 同键再次按下会重挂长按/连发；先清上一轮，避免覆盖 timer
                 // 后松手只能清新 timer，旧 timer 在松手后弹出无人能收的层。
                 clear();
+                pressDeleteFired = false;
+                pressDeleteCancelled = false;
                 this.pressedKeys.add(button);
                 button.classList.add('active-touch');
                 this.nativeKeyFeedback();
@@ -5468,10 +5474,19 @@ const TOOLBAR_DEFAULT = { left: ['ctrl', 'ime'], right: ['clipboard', 'favorites
                         if (!this.swiping) { longFired = true; if (customHold) this.runDirectAction(customHold,{element:button}); }
                     }, this.holdMs);
                 } else if (button.dataset.lp === 'repeat') {
-                    // 不连续输入退格键（默认开）：退格键长按不起连发计时器，
-                    // 抬手时浏览器补发的那一次 click 仍删一个字符；须再次
-                    // 按下才继续删。其余 repeat 键（回车/符号删除等）不受影响。
-                    if (!(button.dataset.role === 'backspace' && this.noRepeatBackspace)) {
+                    // 不连续输入退格键（默认开）：按下即删一次、按住不连发、
+                    // 抬手不补发，须再次按下才继续删。40ms 短延时只用来让
+                    // 左滑删除手势先接管（touchmove 位移达到 10px 即撤销
+                    // 本次按下删除），其余 repeat 键（回车/符号删除等）不变。
+                    if (button.dataset.role === 'backspace' && this.noRepeatBackspace) {
+                        longFired = true;
+                        pressDeleteTimer = setTimeout(() => {
+                            pressDeleteTimer = 0;
+                            if (pressDeleteCancelled || pressDeleteFired) return;
+                            pressDeleteFired = true;
+                            if (!this.swiping && this.delBase === null) button.click();
+                        }, 40);
+                    } else {
                         holdTimer = setTimeout(() => { repeatTimer = setInterval(() => button.click(), 75); }, this.holdMs + 40);
                     }
                 } else if (button.dataset.lp === 'popup' && button.dataset.key) {
@@ -5537,6 +5552,12 @@ const TOOLBAR_DEFAULT = { left: ['ctrl', 'ime'], right: ['clipboard', 'favorites
                 const touch = (press && Array.from(event.touches).find(
                     item => item.identifier === press.id)) || event.touches[0];
                 if (!touch) return;
+                if (pressDeleteTimer && press &&
+                    Math.hypot(touch.clientX - press.x, touch.clientY - press.y) >= 10) {
+                    clearTimeout(pressDeleteTimer);
+                    pressDeleteTimer = 0;
+                    pressDeleteCancelled = true;
+                }
                 const at = document.elementFromPoint && document.elementFromPoint(touch.clientX, touch.clientY);
                 if (at !== button && !(at && button.contains(at))) clear();
             }, { passive: true });
@@ -5571,6 +5592,9 @@ const TOOLBAR_DEFAULT = { left: ['ctrl', 'ime'], right: ['clipboard', 'favorites
                 this.pressedKeys.delete(button);
                 button.classList.remove('active-touch');
                 this.scheduleHideBubble();
+                const fallbackPressDelete = pressDeleteCancelled && !pressDeleteFired &&
+                    !options.skipClick && this.delBase === null && !this.swiping &&
+                    this.bsVertical === 0;
                 clear();
                 if (ownsPopup) return;
                 // 浮层已被看门狗/失联对账撤销的 owner：手势会话已终止，
@@ -5585,6 +5609,7 @@ const TOOLBAR_DEFAULT = { left: ['ctrl', 'ime'], right: ['clipboard', 'favorites
                     }
                 }
                 else if (options.skipClick) { /* 空格键专用，非吞键 */ }
+                else if (fallbackPressDelete) button.click();
                 else if (longFired) this._diagNoClick.long += 1;
                 else if (this.swiping) this._diagNoClick.swipe += 1;
                 else if (this.popup) this._diagNoClick.pop += 1;
