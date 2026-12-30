@@ -397,6 +397,44 @@ test('no-repeat-backspace press-delete yields to left-swipe delete gesture', () 
     equal(world.native.of('backspace').length, 1, 'jittered tap still deletes once');
 });
 
+test('no-repeat-backspace never drops a tap to off-key drift or unclaimed sub-threshold motion', () => {
+    const world = touchWorld();
+    const bs = bsKey(world);
+
+    // 1) 按下后手指微移 (<10px) 偏出键面：40ms 计时器被取消，但未成完整滑动手势，松手须补删 1 次。
+    world.touchDown(bs, 100, 20);
+    world.clock.advance(10);
+    world.move(bs, 97, 24); // mock 无 elementFromPoint，触发滑离键面 clear() 路径
+    world.clock.advance(60);
+    world.touchUp(bs, 97, 24);
+    equal(world.native.of('backspace').length, 1, 'off-key drift within 10px still deletes once');
+
+    // 2) 横向右移 15px（过 10px 取消点按、未过 38px 手势阈值）：松手须补删 1 次。
+    world.touchDown(bs, 100, 20);
+    world.clock.advance(10);
+    world.move(bs, 115, 20);
+    world.clock.advance(100);
+    world.touchUp(bs, 115, 20);
+    equal(world.native.of('backspace').length, 2, 'sub-threshold right drift still deletes once');
+
+    // 3) 快速垂直上滑（越过 38px，删光标前手势）：手势已接管，松手不得再补删单字。
+    const beforeUp = world.native.of('deleteBeforeCursor').length;
+    world.touchDown(bs, 100, 60);
+    world.clock.advance(10);
+    world.move(bs, 100, 10);
+    world.touchUp(bs, 100, 10);
+    equal(world.native.of('deleteBeforeCursor').length - beforeUp, 1, 'up-swipe vertical gesture fires once');
+    equal(world.native.of('backspace').length, 2, 'vertical gesture not followed by extra tap delete');
+
+    // 4) 快速左滑跟手删（40ms 内越过阈值）：跟手删接管，不补删点按。
+    const beforeBs = world.native.of('backspace').length;
+    world.touchDown(bs, 160, 20);
+    world.clock.advance(5);
+    world.move(bs, 110, 20);
+    world.touchUp(bs, 110, 20);
+    equal(world.native.of('backspace').length, beforeBs, 'fast left-swipe gesture adds no extra backspace');
+});
+
 // ---------------------------------------------------------------- #34 delete gestures
 // 步长=键宽 60%（FakeElement rect 恒 44px → 26.4px），识别 slop 38px。
 // 坐标算例：起点 (100,20)，engage 锚 crossingX=62、delBase=88.4。

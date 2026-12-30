@@ -879,7 +879,7 @@ var __name = (target, value) => __defProp(target, "name", { value, configurable:
     });
   }
   __name(translateStaticUi, "translateStaticUi");
-  const KEYBOARD_VERSION = "3.76.55";
+  const KEYBOARD_VERSION = "3.76.57";
   const CURSOR_HOLD_DELAY_MS = 350;
   const CURSOR_REPEAT_MS = 80;
   const isShortCode = /* @__PURE__ */ __name((text) => /^[0-9]{1,6}$/.test(text), "isShortCode");
@@ -2337,6 +2337,7 @@ var __name = (target, value) => __defProp(target, "name", { value, configurable:
       this.bottomCtrlKey = true;
       this.bottomCtrlDown = false;
       this.bottomAltDown = false;
+      this._hostCtrlHeld = false;
       this.pinyinPunctuationRaw = "";
       this.pinyinPunctuation = {};
       this.inkPinyin = true;
@@ -5205,6 +5206,7 @@ var __name = (target, value) => __defProp(target, "name", { value, configurable:
       let pressDeleteTimer = 0;
       let pressDeleteFired = false;
       let pressDeleteCancelled = false;
+      let pressNoRepeatBackspace = false;
       let longFired = false;
       let press = null;
       const clear = /* @__PURE__ */ __name(() => {
@@ -5231,6 +5233,9 @@ var __name = (target, value) => __defProp(target, "name", { value, configurable:
         clear();
         pressDeleteFired = false;
         pressDeleteCancelled = false;
+        pressNoRepeatBackspace = false;
+        button._pressGestureClaimed = false;
+        button._pressSwipedFar = false;
         this.pressedKeys.add(button);
         button.classList.add("active-touch");
         this.nativeKeyFeedback();
@@ -5278,6 +5283,7 @@ var __name = (target, value) => __defProp(target, "name", { value, configurable:
             }, this.holdMs);
           } else if (button.dataset.role === "backspace" && this.noRepeatBackspace) {
             longFired = true;
+            pressNoRepeatBackspace = true;
             pressDeleteTimer = setTimeout(() => {
               pressDeleteTimer = 0;
               if (pressDeleteCancelled || pressDeleteFired) return;
@@ -5365,7 +5371,8 @@ var __name = (target, value) => __defProp(target, "name", { value, configurable:
         this.pressedKeys.delete(button);
         button.classList.remove("active-touch");
         this.scheduleHideBubble();
-        const fallbackPressDelete = pressDeleteCancelled && !pressDeleteFired && !options.skipClick && this.delBase === null && !this.swiping && this.bsVertical === 0;
+        const pressDeleteMissed = pressNoRepeatBackspace && !pressDeleteFired && !button._pressGestureClaimed && this.delBase === null && !button._pressSwipedFar;
+        const fallbackPressDelete = (pressDeleteMissed || pressDeleteCancelled) && !pressDeleteFired && !options.skipClick && this.delBase === null && (pressDeleteMissed || !this.swiping && this.bsVertical === 0);
         clear();
         if (ownsPopup) return;
         if ([...event.changedTouches || []].some(
@@ -5512,6 +5519,7 @@ var __name = (target, value) => __defProp(target, "name", { value, configurable:
             button = originButton.closest(".kb-key[data-key]");
           }
           this.swiping = true;
+          if (originButton) originButton._pressSwipedFar = true;
           clearTimeout(this.spaceHoldTimer);
           if ((button == null ? void 0 : button._directOptions) && Math.abs(dx) > Math.abs(dy)) {
             const mode = button._directOptions.horizontalGesture || (button._directOptions.inheritGestures === false ? "none" : "cursor");
@@ -5547,7 +5555,10 @@ var __name = (target, value) => __defProp(target, "name", { value, configurable:
             if (bsKey.classList.contains("ink-key") && bsKey._inkHadStrokes) return;
             if (bsKey.closest(".sym-custom-row")) return;
             if (this.composing) {
-              if (Math.abs(dx) > Math.abs(dy) && dx < 0) this.clearComposing();
+              if (Math.abs(dx) > Math.abs(dy) && dx < 0) {
+                originButton._pressGestureClaimed = true;
+                this.clearComposing();
+              }
               return;
             }
             if (this.editorSensitive) return;
@@ -5633,6 +5644,7 @@ var __name = (target, value) => __defProp(target, "name", { value, configurable:
           this.call(() => Native.backspaceGestureEnd(this.token));
         }
         if (!cancelled && origin && this.bsVertical) {
+          if (origin.button) origin.button._pressGestureClaimed = true;
           this.backspaceVerticalAction(this.bsVertical);
         }
         this.bsVertical = 0;
@@ -5788,6 +5800,7 @@ var __name = (target, value) => __defProp(target, "name", { value, configurable:
      * 速度档位对退格同样生效）。begin 先行——native 侧恢复缓冲
      * 的光标前文本基线读取是异步的，越早开始越好。 */
     engageDeleteScrub(bsKey, dx, dy, threshold) {
+      if (bsKey) bsKey._pressGestureClaimed = true;
       this.delUnit = SCRUB_UNIT_BASE_PX / this.scrubSpeed;
       const distance = Math.hypot(dx, dy) || threshold;
       const crossingX = this.touchOrigin.x + dx / distance * threshold;
@@ -7914,6 +7927,16 @@ var __name = (target, value) => __defProp(target, "name", { value, configurable:
         button.classList.toggle("active", !!this.bottomAltDown);
       });
       this.renderFnLabels();
+      this.syncHostCtrlHeld();
+    }
+    /** 把屏幕键盘的 Ctrl 按住状态同步给宿主(com.feelime.ime.CTRL_DOWN /
+     *  CTRL_UP 定向广播)：按住生效的底行 Ctrl 或控制行粘滞 Ctrl 任一为真
+     *  即视为按住；状态未变时不重复上报。 */
+    syncHostCtrlHeld() {
+      const held = !!(this.bottomCtrlKey && this.bottomCtrlDown) || !!(this.sticky && this.sticky.Ctrl);
+      if (this._hostCtrlHeld === held) return;
+      this._hostCtrlHeld = held;
+      this.call(() => Native.ctrlHeld(held, this.token));
     }
     /** While Fn is armed the twelve mapped keys print their
      * F-number as the main glyph (the letter drops to the small alt

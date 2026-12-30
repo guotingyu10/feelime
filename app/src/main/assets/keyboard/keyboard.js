@@ -537,7 +537,7 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
         });
     }
 
-    const KEYBOARD_VERSION = '3.76.55';
+    const KEYBOARD_VERSION = '3.76.57';
     // 光标工具按住连发：按下后先等初始延迟，再按固定节拍连续移动光标。
     const CURSOR_HOLD_DELAY_MS = 350;
     const CURSOR_REPEAT_MS = 80;
@@ -1966,6 +1966,7 @@ const TOOLBAR_DEFAULT = { left: ['ctrl', 'ime'], right: ['clipboard', 'favorites
             this.bottomCtrlKey = true;
             this.bottomCtrlDown = false;
             this.bottomAltDown = false;
+            this._hostCtrlHeld = false;
             // 全拼键盘按键自定义标点（设置页「全拼按键标点」）：每行
             // 「按键=符号」，符号可为任意单个/多个字符；空=用默认表。
             this.pinyinPunctuationRaw = '';
@@ -5496,6 +5497,7 @@ const TOOLBAR_DEFAULT = { left: ['ctrl', 'ime'], right: ['clipboard', 'favorites
             let pressDeleteTimer = 0;
             let pressDeleteFired = false;
             let pressDeleteCancelled = false;
+            let pressNoRepeatBackspace = false;
             let longFired = false;
             // 本键当前按压（touchstart 刷新）：滑离检查与长按弹层的相对
             // 跟手都以它认手指——重叠双指下 event.touches[0] 可能是
@@ -5526,6 +5528,9 @@ const TOOLBAR_DEFAULT = { left: ['ctrl', 'ime'], right: ['clipboard', 'favorites
                 clear();
                 pressDeleteFired = false;
                 pressDeleteCancelled = false;
+                pressNoRepeatBackspace = false;
+                button._pressGestureClaimed = false;
+                button._pressSwipedFar = false;
                 this.pressedKeys.add(button);
                 button.classList.add('active-touch');
                 this.nativeKeyFeedback();
@@ -5576,6 +5581,7 @@ const TOOLBAR_DEFAULT = { left: ['ctrl', 'ime'], right: ['clipboard', 'favorites
                     // 本次按下删除），其余 repeat 键（回车/符号删除等）不变。
                     } else if (button.dataset.role === 'backspace' && this.noRepeatBackspace) {
                         longFired = true;
+                        pressNoRepeatBackspace = true;
                         pressDeleteTimer = setTimeout(() => {
                             pressDeleteTimer = 0;
                             if (pressDeleteCancelled || pressDeleteFired) return;
@@ -5688,9 +5694,16 @@ const TOOLBAR_DEFAULT = { left: ['ctrl', 'ime'], right: ['clipboard', 'favorites
                 this.pressedKeys.delete(button);
                 button.classList.remove('active-touch');
                 this.scheduleHideBubble();
-                const fallbackPressDelete = pressDeleteCancelled && !pressDeleteFired &&
-                    !options.skipClick && this.delBase === null && !this.swiping &&
-                    this.bsVertical === 0;
+                // 不连续退格按下后若 40ms 删除计时器被取消(例如手指微移滑离键面、或未过手势
+                // 阈值的抖动触发了 clear()),只要本次按压未构成完整滑动(_pressSwipedFar=false)
+                // 也未被跟手删等手势接管,松手时必须补删这一次,避免「点按退格却一个没删」。
+                // 已成完整滑动手势的按压仍按手势仲裁规则(敏感框抑制点按等)处理。
+                const pressDeleteMissed = pressNoRepeatBackspace && !pressDeleteFired &&
+                    !button._pressGestureClaimed && this.delBase === null &&
+                    !button._pressSwipedFar;
+                const fallbackPressDelete = (pressDeleteMissed || pressDeleteCancelled) &&
+                    !pressDeleteFired && !options.skipClick && this.delBase === null &&
+                    (pressDeleteMissed || (!this.swiping && this.bsVertical === 0));
                 clear();
                 if (ownsPopup) return;
                 // 浮层已被看门狗/失联对账撤销的 owner：手势会话已终止，
@@ -5882,6 +5895,7 @@ const TOOLBAR_DEFAULT = { left: ['ctrl', 'ime'], right: ['clipboard', 'favorites
                         button = originButton.closest('.kb-key[data-key]');
                     }
                     this.swiping = true;
+                    if (originButton) originButton._pressSwipedFar = true;
                     // 滑动接管手势：只撤「挂起的」语音长按计时器（T9 mic
                     // 横滑 scrub 按住不放，350ms 计时器若不撤，光标移动
                     // 中途会拉起语音浮层）。已激活的语音会话不动——上滑
@@ -5939,7 +5953,10 @@ const TOOLBAR_DEFAULT = { left: ['ctrl', 'ime'], right: ['clipboard', 'favorites
                         // 手势。组合被收掉后恢复缓冲也无从谈起——重发
                         // commitText 与原输入不等价。
                         if (this.composing) {
-                            if (Math.abs(dx) > Math.abs(dy) && dx < 0) this.clearComposing();
+                            if (Math.abs(dx) > Math.abs(dy) && dx < 0) {
+                                originButton._pressGestureClaimed = true;
+                                this.clearComposing();
+                            }
                             return;
                         }
                         // 密码框等敏感编辑器禁用（评审 F-4：恢复重发/全选
@@ -6095,6 +6112,7 @@ const TOOLBAR_DEFAULT = { left: ['ctrl', 'ime'], right: ['clipboard', 'favorites
                 // 全选删，再旧回落 selectAll+backspace（法/俄「退格重开
                 // 上一词」的 P1-3 教训仍在回退链注释里）。下=Ctrl+Z。
                 if (!cancelled && origin && this.bsVertical) {
+                    if (origin.button) origin.button._pressGestureClaimed = true;
                     this.backspaceVerticalAction(this.bsVertical);
                 }
                 this.bsVertical = 0;
@@ -6277,6 +6295,7 @@ const TOOLBAR_DEFAULT = { left: ['ctrl', 'ime'], right: ['clipboard', 'favorites
          * 速度档位对退格同样生效）。begin 先行——native 侧恢复缓冲
          * 的光标前文本基线读取是异步的，越早开始越好。 */
         engageDeleteScrub(bsKey, dx, dy, threshold) {
+            if (bsKey) bsKey._pressGestureClaimed = true;
             this.delUnit = SCRUB_UNIT_BASE_PX / this.scrubSpeed;
             const distance = Math.hypot(dx, dy) || threshold;
             const crossingX = this.touchOrigin.x + (dx / distance) * threshold;
@@ -8745,6 +8764,18 @@ const TOOLBAR_DEFAULT = { left: ['ctrl', 'ime'], right: ['clipboard', 'favorites
                 button.classList.toggle('active', !!this.bottomAltDown);
             });
             this.renderFnLabels();
+            this.syncHostCtrlHeld();
+        }
+
+        /** 把屏幕键盘的 Ctrl 按住状态同步给宿主(com.feelime.ime.CTRL_DOWN /
+         *  CTRL_UP 定向广播)：按住生效的底行 Ctrl 或控制行粘滞 Ctrl 任一为真
+         *  即视为按住；状态未变时不重复上报。 */
+        syncHostCtrlHeld() {
+            const held = !!(this.bottomCtrlKey && this.bottomCtrlDown) ||
+                !!(this.sticky && this.sticky.Ctrl);
+            if (this._hostCtrlHeld === held) return;
+            this._hostCtrlHeld = held;
+            this.call(() => Native.ctrlHeld(held, this.token));
         }
 
         /** While Fn is armed the twelve mapped keys print their

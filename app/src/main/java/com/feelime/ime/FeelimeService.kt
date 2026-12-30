@@ -2080,7 +2080,26 @@ class FeelimeService : InputMethodService(), AsrEngine.Listener, InkEngineListen
     }
 
 
+    // 屏幕键盘 Ctrl 的上报去重与收窗复位。IME 注入的裸修饰键事件不经过宿主
+    // Activity.dispatchKeyEvent，只能通过定向广播同步按住状态；状态由 action
+    // 承载（系统会对 IME 广播剥离 extras）。
+    private var hostCtrlHeld = false
+    private var hostCtrlPkg: String? = null
+
+    private fun broadcastCtrlHeld(held: Boolean, pkg: String?) {
+        if (pkg == null) return
+        if (hostCtrlHeld == held && hostCtrlPkg == pkg) return
+        hostCtrlHeld = held
+        hostCtrlPkg = pkg
+        val action = if (held) ACTION_CTRL_DOWN else ACTION_CTRL_UP
+        val intent = Intent(action).setPackage(pkg)
+            .addFlags(Intent.FLAG_RECEIVER_FOREGROUND)
+        sendBroadcast(intent)
+        android.util.Log.i("FeelimeBridge", "ctrlHeld=$held pkg=$pkg action=$action")
+    }
+
     override fun onFinishInputView(finishingInput: Boolean) {
+        broadcastCtrlHeld(false, hostCtrlPkg)
         clearInline()
         voiceViewId++
         Diagnostics.log("ui", "inputViewHidden finishing=$finishingInput")
@@ -5269,6 +5288,13 @@ class FeelimeService : InputMethodService(), AsrEngine.Listener, InkEngineListen
                 )
             }
 
+        /** 屏幕键盘 Ctrl 的按住/松开状态：定向广播给当前编辑目标包名。
+         *  单独按住 Ctrl 不点字母时不会触发组合键通道，宿主此前完全无从感知。 */
+        @JavascriptInterface
+        fun ctrlHeld(held: Boolean, token: String) = guarded(token, limited = false) {
+            broadcastCtrlHeld(held, currentInputEditorInfo?.packageName)
+        }
+
         /** Shared keyEvent validation: the keycode whitelist (A..Z + the
          * control palette) and the meta-bit mask. Null = rejected. */
         private fun validKeyEvent(keyCode: Int, metaState: Int): android.view.inputmethod.InputConnection? {
@@ -6871,6 +6897,13 @@ class FeelimeService : InputMethodService(), AsrEngine.Listener, InkEngineListen
             KeyEvent.KEYCODE_ALT_LEFT,
             KeyEvent.KEYCODE_META_LEFT,
         )
+        /** 屏幕键盘 Ctrl 按住/松开广播：定向发给 currentInputEditorInfo.packageName。
+         *  IME 注入的裸修饰键事件不经过宿主 Activity.dispatchKeyEvent，宿主靠
+         *  这两个 action 识别屏幕键盘 Ctrl；用独立 action 而非 extra 传递状态，
+         *  因为系统会对 IME 后台广播剥离 extras(Bundle[{STRIPPED=1}])。 */
+        const val ACTION_CTRL_DOWN = "com.feelime.ime.CTRL_DOWN"
+        const val ACTION_CTRL_UP = "com.feelime.ime.CTRL_UP"
+
         val NATIVE_API_VERSION get() = BridgeContract.NATIVE_API_VERSION
         val CAPABILITIES get() = BridgeContract.CAPABILITIES
         const val MAX_JSON_CHARS = 4096

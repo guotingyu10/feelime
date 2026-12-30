@@ -974,6 +974,10 @@ class MockNative {
     keyEventPhysical(keyCode, metaState, token) {
         this._record('keyEventPhysical', [keyCode, metaState, token]);
     }
+    // Screen-keyboard Ctrl held state (host targeted broadcast).
+    ctrlHeld(held, token) {
+        this._record('ctrlHeld', [held, token]);
+    }
     // Popup band touchability flips.
     setOverlayOpen(open, token) {
         this._record('setOverlayOpen', [open, token]);
