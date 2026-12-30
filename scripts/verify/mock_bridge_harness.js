@@ -1332,6 +1332,7 @@ class KeyboardWorld {
                 pickOnce: true,
                 // 不连续输入退格键（与 SettingsBridge.readNoRepeatBackspace 的 true 默认对齐）。
                 noRepeatBackspace: true,
+                bottomCtrlKey: true,
                 // 选中文字保护（与 native isSelectionLocked() 未选中时对齐）。
                 selectionLocked: false,
                 // 收起键位置（与 SettingsBridge.readHideSide 的 left 默认对齐）。

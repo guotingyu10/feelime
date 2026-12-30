@@ -5218,6 +5218,24 @@ test('AI keyboard agent: a failed send keeps its text, shows the reason and retr
         'reopened retry does not duplicate the persisted bubble');
 });
 
+test('bottom Ctrl key switch: defaults on, echoes state, toggles via setInputOption', () => {
+    const world = new SettingsWorld();
+    const toggle = world.$('bottomCtrlKey');
+    assert(toggle, 'bottom Ctrl key switch exists');
+    world.push({ ...BASE_STATE });
+    equal(toggle.checked, true, 'bottom Ctrl key defaults on');
+    world.push({ ...BASE_STATE, bottomCtrlKey: false });
+    equal(toggle.checked, false, 'bottom Ctrl key follows state');
+    toggle.checked = true;
+    toggle.listeners.find(l => l.type === 'change').handler({ target: toggle });
+    equal(world.lastCall('setInputOption').args, ['bottomCtrlKey', '1', world.token],
+        'enabling persists bottomCtrlKey=1');
+    toggle.checked = false;
+    toggle.listeners.find(l => l.type === 'change').handler({ target: toggle });
+    equal(world.lastCall('setInputOption').args, ['bottomCtrlKey', '0', world.token],
+        'disabling persists bottomCtrlKey=0');
+});
+
 // 统计必须在全部测试注册之后求值（曾因提前求值吞掉尾部用例的失败，
 // 119/119 假绿实为 118/119——codex 复审 P1；2026-11-15 再犯：strip 用例
 // append 在汇总之后，FAIL 不影响退出码——汇总块必须在真实文件末尾）。

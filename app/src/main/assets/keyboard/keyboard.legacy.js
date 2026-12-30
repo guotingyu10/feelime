@@ -879,7 +879,7 @@ var __name = (target, value) => __defProp(target, "name", { value, configurable:
     });
   }
   __name(translateStaticUi, "translateStaticUi");
-  const KEYBOARD_VERSION = "3.76.48";
+  const KEYBOARD_VERSION = "3.76.49";
   const CURSOR_HOLD_DELAY_MS = 350;
   const CURSOR_REPEAT_MS = 80;
   const isShortCode = /* @__PURE__ */ __name((text) => /^[0-9]{1,6}$/.test(text), "isShortCode");
@@ -2334,6 +2334,7 @@ var __name = (target, value) => __defProp(target, "name", { value, configurable:
       this.scrubGestureId = null;
       this.bottomSymSplit = false;
       this.numberFirst = false;
+      this.bottomCtrlKey = true;
       this.inkPinyin = true;
       this.clipSuggestion = null;
       this.clipboardSuggestion = true;
@@ -2924,9 +2925,7 @@ var __name = (target, value) => __defProp(target, "name", { value, configurable:
       return this.isChineseMode() || this.mode === "flypy";
     }
     sendKey(key) {
-      if (this.selectionBlocksInput()) return;
-      this.dismissClipboardSuggestion();
-      const stickyArmed = this.ctrlView && this.sticky && Object.keys(this.sticky).some((name) => this.sticky[name]);
+      const stickyArmed = this.sticky && Object.keys(this.sticky).some((name) => this.sticky[name]);
       if (stickyArmed) {
         const mods = Object.keys(this.sticky).filter((name) => this.sticky[name]);
         const shiftMod = this.shift ? ["Shift"] : [];
@@ -2940,6 +2939,8 @@ var __name = (target, value) => __defProp(target, "name", { value, configurable:
           return;
         }
       }
+      if (this.selectionBlocksInput()) return;
+      this.dismissClipboardSuggestion();
       if (key === "." && this.chineseSymMode()) {
         this.enginePunct(",");
       } else {
@@ -3394,11 +3395,16 @@ var __name = (target, value) => __defProp(target, "name", { value, configurable:
             () => this.showSymbols(),
             "kb-mod kb-special kb-unit-9"
           ));
-          bottom.append(this.specialKey(
+          bottom.append(this.bottomCtrlKey ? this.bottomCtrlButton("kb-special kb-bottom-num kb-unit-9", "numpad") : this.specialKey(
             "numpad",
             "123",
             () => this.showNumpad(),
             "kb-special kb-bottom-num kb-unit-9"
+          ));
+        } else if (this.bottomCtrlKey) {
+          bottom.append(this.bottomCtrlButton(
+            "kb-wide-2_1 kb-special",
+            this.numberFirst ? "symbols" : "numpad"
           ));
         } else {
           bottom.append(this.specialKey(
@@ -4776,6 +4782,26 @@ var __name = (target, value) => __defProp(target, "name", { value, configurable:
       button.addEventListener("click", action);
       this.bindTouch(button);
       return button;
+    }
+    /** 26 键类键盘底行 123 位置的 Ctrl 键（bottomCtrlKey 默认开）。
+     *  点按切换粘滞 Ctrl（点亮后下一字母走 Ctrl+字母组合，组合后自动
+     *  解除）；长按保留原 123 的主入口（非分键模式默认打开数字键盘，
+     *  numberFirst 时打开符号面板；分键模式保留数字键盘入口）。 */
+    bottomCtrlButton(classes, longPress = "") {
+      const button = this.specialKey(
+        "bottom-ctrl",
+        "Ctrl",
+        () => this.toggleBottomCtrl(),
+        classes + " kb-mod kb-bottom-ctrl",
+        longPress
+      );
+      button.classList.toggle("active", !!(this.sticky && this.sticky.Ctrl));
+      return button;
+    }
+    toggleBottomCtrl() {
+      if (!this.sticky) this.sticky = { Ctrl: false, Alt: false, Meta: false, Fn: false };
+      this.sticky.Ctrl = !this.sticky.Ctrl;
+      this.renderCtrlSticky();
     }
     // ---- #H 硬件键盘：hwKey 串行队列 + revision 屏障（design
     // hardware-keyboard.md §4.1）。物理键由 native 全认领后 evaluate
@@ -7785,6 +7811,9 @@ var __name = (target, value) => __defProp(target, "name", { value, configurable:
         const meta = mod === "ctrl" ? "Ctrl" : mod === "alt" ? "Alt" : mod === "fn" ? "Fn" : "Meta";
         button.classList.toggle("active", this.sticky[meta]);
       });
+      document.querySelectorAll(".kb-bottom-ctrl").forEach((button) => {
+        button.classList.toggle("active", !!(this.sticky && this.sticky.Ctrl));
+      });
       this.renderFnLabels();
     }
     /** While Fn is armed the twelve mapped keys print their
@@ -10145,15 +10174,16 @@ var __name = (target, value) => __defProp(target, "name", { value, configurable:
     bindCursorHold(button, action) {
       if (button._cursorHoldBound) return;
       button._cursorHoldBound = true;
+      let lastTouchAt = -Infinity;
       const start = /* @__PURE__ */ __name(() => {
         if (this.cursorHold) this.stopCursorHold();
-        button._cursorHoldRepeatFired = false;
+        button._cursorHoldFired = true;
         button.classList.add("active-touch");
         const hold = { button, delay: null, repeat: null };
         this.cursorHold = hold;
+        action();
         hold.delay = setTimeout(() => {
           if (this.cursorHold !== hold) return;
-          button._cursorHoldRepeatFired = true;
           action();
           hold.repeat = setInterval(() => {
             if (this.cursorHold === hold) action();
@@ -10165,17 +10195,26 @@ var __name = (target, value) => __defProp(target, "name", { value, configurable:
           this.stopCursorHold();
         }
       }, "stop");
-      button.addEventListener("touchstart", start, { passive: true });
-      button.addEventListener("mousedown", start);
+      button.addEventListener("touchstart", () => {
+        lastTouchAt = Date.now();
+        start();
+      }, { passive: true });
+      button.addEventListener("mousedown", () => {
+        if (Date.now() - lastTouchAt < 800) return;
+        start();
+      });
       button.addEventListener("touchend", stop, { passive: true });
-      button.addEventListener("touchcancel", stop, { passive: true });
+      button.addEventListener("touchcancel", () => {
+        stop();
+        button._cursorHoldFired = false;
+      }, { passive: true });
       button.addEventListener("mouseup", stop);
       button.addEventListener("mouseleave", stop);
       button.addEventListener("click", () => {
-        const repeated = button._cursorHoldRepeatFired;
-        button._cursorHoldRepeatFired = false;
+        const fired = !!button._cursorHoldFired;
+        button._cursorHoldFired = false;
         this.stopCursorHold();
-        if (!repeated) action();
+        if (!fired) action();
       });
     }
     stopCursorHold() {
@@ -13215,6 +13254,14 @@ var __name = (target, value) => __defProp(target, "name", { value, configurable:
         this.numberFirst = payload.numberFirst;
         this.rerenderLangKeys();
       }
+      if (typeof payload.bottomCtrlKey === "boolean" && payload.bottomCtrlKey !== this.bottomCtrlKey) {
+        this.bottomCtrlKey = payload.bottomCtrlKey;
+        if (!this.bottomCtrlKey && this.sticky) {
+          this.sticky.Ctrl = false;
+          this.renderCtrlSticky();
+        }
+        this.rerenderLangKeys();
+      }
       this.renderCalculator();
       if (typeof payload.inkPinyin === "boolean") this.inkPinyin = payload.inkPinyin;
       if (Array.isArray(payload.symbolCategories) && JSON.stringify(payload.symbolCategories) !== JSON.stringify(this.symbolCategoryPreferences)) {
@@ -14263,6 +14310,7 @@ var __name = (target, value) => __defProp(target, "name", { value, configurable:
       hideKeyHidden: keyboard.hideKeyHidden,
       closeFreq: keyboard.closeFreq,
       noRepeatBackspace: keyboard.noRepeatBackspace,
+      bottomCtrlKey: keyboard.bottomCtrlKey,
       lettersVisible: keyboard.lettersVisible,
       candidateMoveCode: keyboard.candidateMoveCode(),
       candidateCursorSelecting: keyboard.candidateCursorSelecting,

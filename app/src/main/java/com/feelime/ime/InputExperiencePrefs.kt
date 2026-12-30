@@ -11,6 +11,9 @@ object InputExperiencePrefs {
         "clipboardSuggestion" to true, "cursorFeedback" to false,
         "clipboardClearHaptic" to true, "clipboardBackground" to true,
         "panelSmallIcons" to false, "panelSeparators" to true,
+        // 底行 123 位置改为 Ctrl 键（默认开）：26 键类键盘左下功能键切换为
+        // 粘滞 Ctrl，点按后下一字母发 Ctrl+字母组合，长按保留符号/数字入口。
+        "bottomCtrlKey" to true,
     )
     private val integers = mapOf(
         "clipboardMaxItems" to (200 to 50..2000),

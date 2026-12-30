@@ -1249,6 +1249,8 @@ const I18N = {
         "input.feel.preeditScrubHint": "输入拼音时左右滑动空格键，移动拼音串内的光标方便修改错字；没有输入时仍移动正文光标。默认开启，不需要可在本行关掉。目前支持全拼与双拼（#103）。",
         "input.feel.bottomSymSplit": "底行符号/数字分键",
         "input.feel.bottomSymSplitHint": "开启后拆成符号与数字两个键，并自动关闭「123 单击进数字键盘」。",
+        "input.feel.bottomCtrlKey": "123 位置改为 Ctrl 键",
+        "input.feel.bottomCtrlKeyHint": "开启后 26 键类键盘左下角的【123】键改为【Ctrl】键：点按点亮后，下一个字母发送 Ctrl 组合键（如 Ctrl+C/V/A/Z），长按仍可打开符号或数字入口。默认开启。",
         "search.clear": "清空搜索",
         "voice.first": "语音优先模式",
         "voice.firstHint": "打开输入框时只显示悬浮话筒和键盘图标。点一下开始，再点停止。也可以按住说话，松开结束。",
@@ -2469,6 +2471,8 @@ const I18N = {
         "input.feel.preeditScrubHint": "While composing, swipe the space key sideways to move the caret inside the pinyin string for quick edits; with no composition it still moves the text caret. On by default; turn it off from this row. Pinyin & double-pinyin only for now (#103).",
         "input.feel.bottomSymSplit": "Split bottom symbols/digits key",
         "input.feel.bottomSymSplitHint": "Splits symbols and numbers into two keys. Enabling this turns off Tap 123 for numbers.",
+        "input.feel.bottomCtrlKey": "Use Ctrl in the 123 position",
+        "input.feel.bottomCtrlKeyHint": "Replaces the 123 key at the bottom-left of 26-key keyboards with Ctrl: tap to arm it, then the next letter sends a Ctrl combo (such as Ctrl+C/V/A/Z); long-press still opens symbols or numbers. On by default.",
         "search.clear": "Clear search",
         "voice.first": "Voice-first mode",
         "voice.firstHint": "Open text fields with just a floating microphone and a keyboard icon. Tap to start and tap again to stop, or hold to talk and release to finish.",
@@ -4765,7 +4769,7 @@ function renderAsr(state) {
 }
 
 const EXPERIENCE_BOOLS = ['autoNumpad', 'numberFirst', 'inkPinyin', 'clipboardSuggestion', 'cursorFeedback', 'clipboardClearHaptic',
-    'panelSmallIcons', 'panelSeparators', 'clipboardBackground'];
+    'panelSmallIcons', 'panelSeparators', 'clipboardBackground', 'bottomCtrlKey'];
 const EXPERIENCE_NUMBERS = ['clipboardMaxItems', 'clipboardBudgetMiB', 'hapticAmplitude', 'hapticDuration', 'cursorShiftWidth'];
 // 输入框式数值项的范围（光标 Shift 宽度）：越界取边界、空值/非数字回退上次有效值。
 const EXPERIENCE_NUMBER_LIMITS = { cursorShiftWidth: { min: 38, max: 160 } };
@@ -4783,7 +4787,7 @@ function clampExperienceNumber(key, raw, fallback) {
 function renderExperience(state) {
     const defaults = { clipboardMaxItems: 200, clipboardBudgetMiB: 4, hapticAmplitude: 31, hapticDuration: 18, cursorShiftWidth: 38 };
     EXPERIENCE_BOOLS.forEach(key => { $(key).checked = state[key] === undefined
-        ? ['autoNumpad', 'inkPinyin', 'clipboardSuggestion', 'clipboardBackground', 'clipboardClearHaptic', 'panelSeparators'].includes(key) : state[key] === true; });
+        ? ['autoNumpad', 'inkPinyin', 'clipboardSuggestion', 'clipboardBackground', 'clipboardClearHaptic', 'panelSeparators', 'bottomCtrlKey'].includes(key) : state[key] === true; });
     experienceNumbers = {};
     EXPERIENCE_NUMBERS.forEach(key => {
         const value = clampExperienceNumber(key, state[key] ?? defaults[key], defaults[key]);

@@ -359,7 +359,7 @@ test('no-repeat-backspace mode (default on): press deletes once, next press dele
 });
 
 test('no-repeat-backspace mode covers symbol-bar backspace', () => {
-    const world = fresh();
+    const world = fresh({ bottomCtrlKey: false });
     world.tap([...world.document.querySelectorAll('.kb-special')].find(
         el => el.textContent === '123',
     ));
@@ -3193,7 +3193,7 @@ test('handwriting space still scrubs after the shared spaceKey guard', () => {
 });
 
 test('123 opens on 常用: digits row 1, zh rows for Chinese', () => {
-    const world = fresh({ mode: 'pinyin' });
+    const world = fresh({ bottomCtrlKey: false, mode: 'pinyin' });
     const key123 = [...world.document.querySelectorAll('.kb-special')].find(
         el => el.textContent === '123',
     );
@@ -3227,7 +3227,7 @@ test('123 opens on 常用: digits row 1, zh rows for Chinese', () => {
 });
 
 test('long-press 123 opens the nine-pad; tap keeps the symbol layer', () => {
-    const world = fresh();
+    const world = fresh({ bottomCtrlKey: false });
     const key123 = [...world.document.querySelectorAll('.kb-special')].find(
         el => el.textContent === '123',
     );
@@ -3652,7 +3652,7 @@ test('panel replaces the nine-pad instead of stacking (#39-5)', () => {
 });
 
 test('rotation keeps the pinned 常用 variant; mode switch resets it', () => {
-    const world = fresh({ mode: 'pinyin' });
+    const world = fresh({ bottomCtrlKey: false, mode: 'pinyin' });
     world.tap([...world.document.querySelectorAll('.kb-special')].find(
         el => el.textContent === '123',
     ));
@@ -3842,7 +3842,7 @@ test('quote tab toggles zh/en; en side supplies ascii brackets', () => {
 });
 
 test('second tap on the active 常用 tab flips the zh/en table', () => {
-    const world = fresh({ mode: 'pinyin' });
+    const world = fresh({ bottomCtrlKey: false, mode: 'pinyin' });
     const key123 = [...world.document.querySelectorAll('.kb-special')].find(
         el => el.textContent === '123',
     );
@@ -3939,7 +3939,7 @@ test('symbol category strip lists all batches with stable keys', () => {
 });
 
 test('every 123 entry resets to the 常用 category', () => {
-    const world = fresh();
+    const world = fresh({ bottomCtrlKey: false });
     const key123 = [...world.document.querySelectorAll('.kb-special')].find(
         el => el.textContent === '123',
     );
@@ -3958,7 +3958,7 @@ test('every 123 entry resets to the 常用 category', () => {
 });
 
 test('recent fills full even rows, remembers order', () => {
-    const world = fresh({ mode: 'pinyin' });
+    const world = fresh({ bottomCtrlKey: false, mode: 'pinyin' });
     const key123 = [...world.document.querySelectorAll('.kb-special')].find(
         el => el.textContent === '123',
     );
@@ -5154,7 +5154,7 @@ test('custom key macro: editor switch aborts the pending settle step', () => {
 });
 
 test('legacy comma tables migrate into the v2 JSON store', () => {
-    const world = fresh();
+    const world = fresh({ bottomCtrlKey: false });
     world.storage.set('feelime_custom_rows',
         JSON.stringify([['★', '☆'], [], []]));
     const key123 = [...world.document.querySelectorAll('.kb-key')]
@@ -5209,7 +5209,7 @@ test('tapping the anchor key while its combo grid is open only closes it', () =>
 });
 
 test('resetToHome lands on the letters with every layer closed ',  ()=> {
-    const world = fresh();
+    const world = fresh({ bottomCtrlKey: false });
     const key123 = [...world.document.querySelectorAll('.kb-key')]
         .find(el => el.textContent === '123');
     world.tap(key123);
@@ -9805,36 +9805,38 @@ test('cursor tools repeat while held and stop on release', () => {
     world.tap(tool('shift'));
     equal(world.native.of('keyFeedback').length, 2, 'shift toggle back also gives feedback');
 
-    // 按住：初始延迟前不动，之后按固定节拍连续移动，松手（含补发 click）即停且不末尾多移；
-    // 每一步都发一次震动反馈。
+    // 按住：按下立即移动一步，初始延迟后按固定节拍连续移动，松手（含补发 click）
+    // 即停且不末尾多移；每一步都发一次震动反馈。
     world.native.reset();
     world.touchDown(left);
+    equal(world.native.of('editorCursor').length, 1, 'press moves one step immediately');
+    equal(world.native.of('keyFeedback').length, 1, 'press gives one feedback');
     world.clock.advance(349);
-    equal(world.native.of('editorCursor').length, 0, 'no repeat before initial hold delay');
-    equal(world.native.of('keyFeedback').length, 0, 'no feedback before first move');
+    equal(world.native.of('editorCursor').length, 1, 'no repeat before initial hold delay');
+    equal(world.native.of('keyFeedback').length, 1, 'no feedback before repeat delay');
     world.clock.advance(2);
-    equal(world.native.of('editorCursor').length, 1, 'first repeat after initial delay');
-    equal(world.native.of('keyFeedback').length, 1, 'one feedback on first repeat');
+    equal(world.native.of('editorCursor').length, 2, 'first repeat after initial delay');
+    equal(world.native.of('keyFeedback').length, 2, 'one feedback on first repeat');
     world.clock.advance(240);
-    equal(world.native.of('editorCursor').length, 4, 'repeats at fixed interval');
-    equal(world.native.of('keyFeedback').length, 4, 'one feedback per repeated step');
+    equal(world.native.of('editorCursor').length, 5, 'repeats at fixed interval');
+    equal(world.native.of('keyFeedback').length, 5, 'one feedback per repeated step');
     world.touchUp(left);
-    equal(world.native.of('editorCursor').length, 4, 'release stops and suppresses trailing click');
-    equal(world.native.of('keyFeedback').length, 4, 'no extra feedback on release');
+    equal(world.native.of('editorCursor').length, 5, 'release stops and suppresses trailing click');
+    equal(world.native.of('keyFeedback').length, 5, 'no extra feedback on release');
     world.clock.advance(500);
-    equal(world.native.of('editorCursor').length, 4, 'no repeat after release');
-    equal(world.native.of('keyFeedback').length, 4, 'no feedback after release');
+    equal(world.native.of('editorCursor').length, 5, 'no repeat after release');
+    equal(world.native.of('keyFeedback').length, 5, 'no feedback after release');
 
     // 扩选态按住同样连发 SHIFT+方向组合，同样一步一震。
     world.tap(tool('shift'));
     world.native.reset();
     world.touchDown(tool('right'));
     world.clock.advance(350 + 80 * 2);
-    equal(world.native.of('keyEventPhysical').length, 3, 'armed hold repeats Shift+ArrowRight');
-    equal(world.native.of('keyFeedback').length, 3, 'one feedback per armed step');
+    equal(world.native.of('keyEventPhysical').length, 4, 'armed press + hold repeats Shift+ArrowRight');
+    equal(world.native.of('keyFeedback').length, 4, 'one feedback per armed step');
     world.touchUp(tool('right'));
-    equal(world.native.of('keyEventPhysical').length, 3, 'armed release adds no extra step');
-    equal(world.native.of('keyFeedback').length, 3, 'no extra armed feedback on release');
+    equal(world.native.of('keyEventPhysical').length, 4, 'armed release adds no extra step');
+    equal(world.native.of('keyFeedback').length, 4, 'no extra armed feedback on release');
 
     // touchcancel / 候选条重绘立即停表，避免按钮被拆掉后仍连发。
     world.tap(tool('shift'));
@@ -9844,8 +9846,8 @@ test('cursor tools repeat while held and stop on release', () => {
     world.clock.advance(350);
     world.touchCancel(left);
     world.clock.advance(500);
-    equal(world.native.of('editorCursor').length, 1, 'touchcancel stops repeat');
-    equal(world.native.of('keyFeedback').length, 1, 'touchcancel produces no extra feedback');
+    equal(world.native.of('editorCursor').length, 2, 'touchcancel stops repeat');
+    equal(world.native.of('keyFeedback').length, 2, 'touchcancel produces no extra feedback');
 });
 
 test('cursor Shift width rides hello into --cursor-shift-width', () => {
@@ -12317,7 +12319,7 @@ test('shape key customizations preserve engine input and stay separate from Piny
 });
 
 test('configured symbol tabs order, visibility, literal output and default fallback', () => {
-    const world = fresh({
+    const world = fresh({ bottomCtrlKey: false,
         symbolCategories: [
             { id: 'user-letters', name: '字母', values: ['Ａ', '🄰', '㊙️'],
                 ...(verAtLeast(KEYBOARD_VERSION, '3.76.14') ? { default: true } : {}) },
@@ -12337,7 +12339,7 @@ test('configured symbol tabs order, visibility, literal output and default fallb
 });
 
 test('built-in symbol edits keep language variants and allow all tabs to be hidden', () => {
-    const world = fresh({
+    const world = fresh({ bottomCtrlKey: false,
         symbolCategories: [
             { id: 'quote', variants: { zh: ['「'], en: ['['] },
                 ...(verAtLeast(KEYBOARD_VERSION, '3.76.14') ? { default: true } : {}) },
@@ -12368,7 +12370,7 @@ test('symbol rows preserve authored breaks and the starting tab is independent o
             variantRowLengths: { zh: [2, 1], en: [1, 1] } },
         { id: 'num', default: true, values: ['¹', '²', '³'], rowLengths: [1, 2] },
     ];
-    const world = fresh({ symbolCategories: preferences });
+    const world = fresh({ bottomCtrlKey: false, symbolCategories: preferences });
     world.engineState({ mode: 'pinyin' });
     const open = () => world.tap(world.document.querySelector('[data-role="symbols"]'));
     const tab = id => world.$('symCats').querySelector('[data-sym-cat="' + id + '"]');
@@ -12954,8 +12956,8 @@ test('common-en: | and \\ take the &/# slots; & # lead row 4; nothing dropped (u
 // P2 2026-11-19），移到文件尾。）
 
 test('bottom sym split: off keeps single 123 key, on splits symbols/123 (#113)', () => {
-    // 默认关：底行左下一个 123 键（点=符号面板、长按=数字键盘）。
-    const off = fresh({ mode: 'pinyin' });
+    // 默认关（并关闭底行 Ctrl 开关时）：底行左下一个 123 键（点=符号面板、长按=数字键盘）。
+    const off = fresh({ bottomCtrlKey: false, mode: 'pinyin' });
     const offBottom = [...off.document.querySelectorAll('#qwertyLayer .kb-row')].pop();
     let off123 = [...offBottom.querySelectorAll('.kb-special')]
         .filter(el => el.textContent === '123');
@@ -12964,10 +12966,10 @@ test('bottom sym split: off keeps single 123 key, on splits symbols/123 (#113)',
     equal(offBottom.querySelectorAll('.kb-key').length, 5, 'five bottom keys (123 . space cn/en enter)');
 
     // 开：拆【符号】+【123】两键，123 直达数字键盘（无长按态）。
-    const on = fresh({ mode: 'pinyin' });
+    const on = fresh({ bottomCtrlKey: false, mode: 'pinyin' });
     // #113 二轮（AVD 定罪）：hello 开关变化须立即重画已渲染的底行
     // （只赋值不重画=用户要收起再唤起才见拆键）。
-    on.hello({ bottomSymSplit: true });
+    on.hello({ bottomCtrlKey: false, bottomSymSplit: true });
     const swapped = [...on.document.querySelectorAll('#qwertyLayer .kb-row')].pop();
     equal([...swapped.querySelectorAll('.kb-special')].some(el => el.textContent === '符号'),
         true, 'hello flips the rendered bottom row without a re-show');
@@ -12984,7 +12986,7 @@ test('bottom sym split: off keeps single 123 key, on splits symbols/123 (#113)',
     // 五轮（2026-11-16 用户裁定）：俄语 11 格布局下两键恒用 9 格定宽
     //（随格变窄 123 装不下）——不再按布局分支。模式切换走 engineState
     //（fresh 的 overrides 只进 hello 载荷，不渲染键面）。
-    const ru = fresh({ bottomSymSplit: true });
+    const ru = fresh({ bottomCtrlKey: false, bottomSymSplit: true });
     ru.engineState({ mode: 'russian', revision: 2, composing: '', rawInput: '', candidates: [], hasNextPage: false });
     const ruBottom = [...ru.document.querySelectorAll('#qwertyLayer .kb-row')].pop();
     // fake DOM 的 querySelector 不认复合类选择器（.a.b）——逐元素过滤。
@@ -13244,13 +13246,13 @@ test('paired symbols: macros, handwriting fallback and legacy shells stay litera
 });
 
 test('common customization: native preferences, temporary flip, live updates and reset', () => {
-    const world = fresh({ mode: 'pinyin' });
+    const world = fresh({ bottomCtrlKey: false, mode: 'pinyin' });
     const open = () => world.tap(world.document.querySelector('[data-role="symbols"]'));
     const face = () => [...world.$('symGrid').querySelectorAll('.kb-key')].map(k => k.textContent).join('');
     const badge = () => world.document.querySelector('[data-sym-cat="common"] .cat-sub').textContent;
     const update = commonKeys => {
         world.native.customKeysPayload = JSON.stringify({ version: 1, rows: [], commonKeys });
-        world.hello({ mode: 'pinyin' });
+        world.hello({ bottomCtrlKey: false, mode: 'pinyin' });
     };
     update({ preferred: 'en', zh: [[{ t: '中', tap: '中文' }]], en: [[{ t: '$', tap: '$' }]] });
     open();
@@ -13281,14 +13283,14 @@ test('common customization: native preferences, temporary flip, live updates and
 
 
 test('1.5 numeric tap: tap opens numpad, hold opens symbols, preference updates live', () => {
-    const w = touchWorld({ mode:'pinyin', numberFirst:true }); const kb = w.context.testKeyboard;
+    const w = touchWorld({ bottomCtrlKey:false, mode:'pinyin', numberFirst:true }); const kb = w.context.testKeyboard;
     w.tap(w.document.querySelector('[data-role="symbols"]'));
     assert(!w.$('numPadLayer').hidden, 'tap opens numeric panel');
     kb.resetToHome();
     const key = w.document.querySelector('[data-role="symbols"]');
     w.touchDown(key,20,20); w.clock.advance(360); w.touchUp(key,20,20);
     assert(!w.$('symbolLayer').hidden, 'hold opens symbol panel');
-    kb.resetToHome(); w.hello({mode:'pinyin',numberFirst:false});
+    kb.resetToHome(); w.hello({bottomCtrlKey:false,mode:'pinyin',numberFirst:false});
     w.tap(w.document.querySelector('[data-role="symbols"]'));
     assert(!w.$('symbolLayer').hidden, 'turning preference off restores tap symbols');
 });
@@ -13889,6 +13891,89 @@ test('selection lock: onSelectionLock toggles, resets pending pick-once latches,
     world.native.reset();
     kb.sendText('c');
     equal(world.native.of('key').length, 0, 'hello selectionLocked locks input again');
+});
+
+test('bottom Ctrl key: default on replaces bottom 123 with sticky Ctrl, long-press keeps entry, off restores 123', () => {
+    const world = fresh({ mode: 'pinyin' });
+    const bottom = () => [...world.document.querySelectorAll('#qwertyLayer .kb-row')].pop();
+    let ctrl = bottom().querySelector('.kb-bottom-ctrl');
+    assert(ctrl, 'default bottom row renders the Ctrl key');
+    equal(ctrl.textContent, 'Ctrl', 'bottom key label is Ctrl');
+    equal(ctrl.dataset.role, 'bottom-ctrl', 'stable bottom-ctrl role');
+    equal(ctrl.dataset.lp, 'numpad', 'long-press keeps the numpad entry (default numberFirst off)');
+    equal([...bottom().querySelectorAll('.kb-special')].some(el => el.textContent === '123'), false,
+        'bottom 123 key is replaced by default');
+    world.native.reset();
+    world.tap(ctrl);
+    assert(ctrl.classList.contains('active'), 'tap arms sticky Ctrl');
+    equal(world.native.of('keyEventPhysical').length, 0, 'arming alone sends no key');
+    world.tap(world.key('c'));
+    const ev = world.native.of('keyEventPhysical');
+    equal(ev.length, 1, 'next letter rides the physical combo channel');
+    equal(ev[0].args[0], 31, 'KEYCODE_C');
+    equal(ev[0].args[1], 0x1000, 'META_CTRL');
+    equal(world.native.of('key').length, 0, 'letter never leaks to the engine');
+    assert(!ctrl.classList.contains('active'), 'sticky Ctrl cleared after the combo');
+
+    // 选区锁定下 Ctrl+C 仍放行（原生只放行 Ctrl+C/A 与光标键）。
+    world.context.window.Feelime.onSelectionLock(true);
+    world.native.reset();
+    world.tap(ctrl);
+    assert(ctrl.classList.contains('active'), 'Ctrl still arms while a selection is locked');
+    world.tap(world.key('c'));
+    equal(world.native.of('keyEventPhysical').length, 1, 'Ctrl+C passes the selection lock');
+    equal(world.native.of('keyEventPhysical')[0].args[0], 31, 'Ctrl+C keycode while locked');
+    world.context.window.Feelime.onSelectionLock(false);
+
+    // 再点一次点亮、再点一次熄灭。
+    ctrl = bottom().querySelector('.kb-bottom-ctrl');
+    world.tap(ctrl);
+    assert(ctrl.classList.contains('active'), 'second tap arms again');
+    world.tap(ctrl);
+    assert(!ctrl.classList.contains('active'), 'tapping again disarms');
+
+    // 长按保留原 123 主入口（默认打开数字键盘，不误触 Ctrl）。
+    world.touchDown(ctrl);
+    world.clock.advance(360);
+    world.touchUp(ctrl);
+    assert(!world.$('numPadLayer').hidden, 'long-press opens the nine-pad');
+    assert(!ctrl.classList.contains('active'), 'long-press never arms Ctrl');
+    world.context.window.Feelime.resetToHome();
+
+    // 关闭开关：底行恢复 123 键，点按打开符号面板。
+    world.hello({ bottomCtrlKey: false, mode: 'pinyin' });
+    const restored = bottom().querySelector('[data-role="symbols"]');
+    assert(restored, 'off restores the 123 key');
+    equal(restored.textContent, '123', 'restored label is 123');
+    equal(restored.dataset.lp, 'numpad', 'legacy long-press preserved');
+    world.tap(restored);
+    assert(!world.$('symbolLayer').hidden, 'restored 123 opens the symbol panel');
+    world.context.window.Feelime.resetToHome();
+
+    // 重新开启；若此时有已点亮的 Ctrl，关闭开关必须清掉。
+    world.hello({ bottomCtrlKey: true, mode: 'pinyin' });
+    ctrl = bottom().querySelector('.kb-bottom-ctrl');
+    assert(ctrl, 're-enabled renders Ctrl again');
+    world.tap(ctrl);
+    assert(ctrl.classList.contains('active'), 'Ctrl armed before disable');
+    world.hello({ bottomCtrlKey: false, mode: 'pinyin' });
+    world.hello({ bottomCtrlKey: true, mode: 'pinyin' });
+    assert(!bottom().querySelector('.kb-bottom-ctrl').classList.contains('active'),
+        'disabling the switch clears an armed Ctrl');
+});
+
+test('bottom Ctrl key in split mode replaces the 123 half and keeps numpad on long-press', () => {
+    const world = fresh({ bottomCtrlKey: true, bottomSymSplit: true, mode: 'pinyin' });
+    const bottom = [...world.document.querySelectorAll('#qwertyLayer .kb-row')].pop();
+    assert([...bottom.querySelectorAll('.kb-special')].some(el => el.textContent === '符号'),
+        'split keeps the symbols key');
+    const ctrl = bottom.querySelector('.kb-bottom-ctrl');
+    assert(ctrl, 'split 123 half becomes Ctrl');
+    equal(ctrl.dataset.lp, 'numpad', 'long-press opens the number pad');
+    world.touchDown(ctrl);
+    world.clock.advance(360);
+    world.touchUp(ctrl);
+    assert(!world.$('numPadLayer').hidden, 'split long-press reaches the nine-pad');
 });
 
 console.log(`\n== mock-bridge suite: ${passed} passed, ${failed} failed` +

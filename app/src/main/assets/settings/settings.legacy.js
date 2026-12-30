@@ -1381,6 +1381,8 @@ const I18N = {
     "input.feel.preeditScrubHint": "\u8F93\u5165\u62FC\u97F3\u65F6\u5DE6\u53F3\u6ED1\u52A8\u7A7A\u683C\u952E\uFF0C\u79FB\u52A8\u62FC\u97F3\u4E32\u5185\u7684\u5149\u6807\u65B9\u4FBF\u4FEE\u6539\u9519\u5B57\uFF1B\u6CA1\u6709\u8F93\u5165\u65F6\u4ECD\u79FB\u52A8\u6B63\u6587\u5149\u6807\u3002\u9ED8\u8BA4\u5F00\u542F\uFF0C\u4E0D\u9700\u8981\u53EF\u5728\u672C\u884C\u5173\u6389\u3002\u76EE\u524D\u652F\u6301\u5168\u62FC\u4E0E\u53CC\u62FC\uFF08#103\uFF09\u3002",
     "input.feel.bottomSymSplit": "\u5E95\u884C\u7B26\u53F7/\u6570\u5B57\u5206\u952E",
     "input.feel.bottomSymSplitHint": "\u5F00\u542F\u540E\u62C6\u6210\u7B26\u53F7\u4E0E\u6570\u5B57\u4E24\u4E2A\u952E\uFF0C\u5E76\u81EA\u52A8\u5173\u95ED\u300C123 \u5355\u51FB\u8FDB\u6570\u5B57\u952E\u76D8\u300D\u3002",
+    "input.feel.bottomCtrlKey": "123 \u4F4D\u7F6E\u6539\u4E3A Ctrl \u952E",
+    "input.feel.bottomCtrlKeyHint": "\u5F00\u542F\u540E 26 \u952E\u7C7B\u952E\u76D8\u5DE6\u4E0B\u89D2\u7684\u3010123\u3011\u952E\u6539\u4E3A\u3010Ctrl\u3011\u952E\uFF1A\u70B9\u6309\u70B9\u4EAE\u540E\uFF0C\u4E0B\u4E00\u4E2A\u5B57\u6BCD\u53D1\u9001 Ctrl \u7EC4\u5408\u952E\uFF08\u5982 Ctrl+C/V/A/Z\uFF09\uFF0C\u957F\u6309\u4ECD\u53EF\u6253\u5F00\u7B26\u53F7\u6216\u6570\u5B57\u5165\u53E3\u3002\u9ED8\u8BA4\u5F00\u542F\u3002",
     "search.clear": "\u6E05\u7A7A\u641C\u7D22",
     "voice.first": "\u8BED\u97F3\u4F18\u5148\u6A21\u5F0F",
     "voice.firstHint": "\u6253\u5F00\u8F93\u5165\u6846\u65F6\u53EA\u663E\u793A\u60AC\u6D6E\u8BDD\u7B52\u548C\u952E\u76D8\u56FE\u6807\u3002\u70B9\u4E00\u4E0B\u5F00\u59CB\uFF0C\u518D\u70B9\u505C\u6B62\u3002\u4E5F\u53EF\u4EE5\u6309\u4F4F\u8BF4\u8BDD\uFF0C\u677E\u5F00\u7ED3\u675F\u3002",
@@ -2603,6 +2605,8 @@ const I18N = {
     "input.feel.preeditScrubHint": "While composing, swipe the space key sideways to move the caret inside the pinyin string for quick edits; with no composition it still moves the text caret. On by default; turn it off from this row. Pinyin & double-pinyin only for now (#103).",
     "input.feel.bottomSymSplit": "Split bottom symbols/digits key",
     "input.feel.bottomSymSplitHint": "Splits symbols and numbers into two keys. Enabling this turns off Tap 123 for numbers.",
+    "input.feel.bottomCtrlKey": "Use Ctrl in the 123 position",
+    "input.feel.bottomCtrlKeyHint": "Replaces the 123 key at the bottom-left of 26-key keyboards with Ctrl: tap to arm it, then the next letter sends a Ctrl combo (such as Ctrl+C/V/A/Z); long-press still opens symbols or numbers. On by default.",
     "search.clear": "Clear search",
     "voice.first": "Voice-first mode",
     "voice.firstHint": "Open text fields with just a floating microphone and a keyboard icon. Tap to start and tap again to stop, or hold to talk and release to finish.",
@@ -4689,7 +4693,8 @@ const EXPERIENCE_BOOLS = [
   "clipboardClearHaptic",
   "panelSmallIcons",
   "panelSeparators",
-  "clipboardBackground"
+  "clipboardBackground",
+  "bottomCtrlKey"
 ];
 const EXPERIENCE_NUMBERS = ["clipboardMaxItems", "clipboardBudgetMiB", "hapticAmplitude", "hapticDuration", "cursorShiftWidth"];
 const EXPERIENCE_NUMBER_LIMITS = { cursorShiftWidth: { min: 38, max: 160 } };
@@ -4708,7 +4713,7 @@ __name(clampExperienceNumber, "clampExperienceNumber");
 function renderExperience(state) {
   const defaults = { clipboardMaxItems: 200, clipboardBudgetMiB: 4, hapticAmplitude: 31, hapticDuration: 18, cursorShiftWidth: 38 };
   EXPERIENCE_BOOLS.forEach((key) => {
-    $(key).checked = state[key] === void 0 ? ["autoNumpad", "inkPinyin", "clipboardSuggestion", "clipboardBackground", "clipboardClearHaptic", "panelSeparators"].includes(key) : state[key] === true;
+    $(key).checked = state[key] === void 0 ? ["autoNumpad", "inkPinyin", "clipboardSuggestion", "clipboardBackground", "clipboardClearHaptic", "panelSeparators", "bottomCtrlKey"].includes(key) : state[key] === true;
   });
   experienceNumbers = {};
   EXPERIENCE_NUMBERS.forEach((key) => {

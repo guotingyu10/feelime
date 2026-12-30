@@ -537,7 +537,7 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
         });
     }
 
-    const KEYBOARD_VERSION = '3.76.48';
+    const KEYBOARD_VERSION = '3.76.49';
     // 光标工具按住连发：按下后先等初始延迟，再按固定节拍连续移动光标。
     const CURSOR_HOLD_DELAY_MS = 350;
     const CURSOR_REPEAT_MS = 80;
@@ -1963,6 +1963,7 @@ const TOOLBAR_DEFAULT = { left: ['ctrl', 'ime'], right: ['clipboard', 'favorites
             // 两键（123 直达数字键盘）；关=存量单键（点=符号面板/长按=数字）。
             this.bottomSymSplit = false;
             this.numberFirst = false;
+            this.bottomCtrlKey = true;
             this.inkPinyin = true;
             this.clipSuggestion = null;
             this.clipboardSuggestion = true;
@@ -2796,13 +2797,14 @@ const TOOLBAR_DEFAULT = { left: ['ctrl', 'ime'], right: ['clipboard', 'favorites
         }
 
         sendKey(key) {
-            if (this.selectionBlocksInput()) return;
-            this.dismissClipboardSuggestion();
-            // Inside the ctrl view an ARMED sticky modifier turns
-            // the main keyboard's letter taps into host combos (Ctrl then w
-            // sends Ctrl+W) - letting "w" fall through to the engine would
-            // type into the terminal instead of firing the shortcut.
-            const stickyArmed = this.ctrlView && this.sticky &&
+            // An ARMED sticky modifier turns the main keyboard's letter taps
+            // into host combos (Ctrl then w sends Ctrl+W) - letting "w" fall
+            // through to the engine would type into the terminal instead of
+            // firing the shortcut. Armed from the ctrl view OR the 26-key
+            // bottom Ctrl key (bottomCtrlKey, default on). Runs before the
+            // selection-lock return so Ctrl+C/Ctrl+A stay usable on a range
+            // (native key-event gate allows only those two while locked).
+            const stickyArmed = this.sticky &&
                 Object.keys(this.sticky).some(name => this.sticky[name]);
             if (stickyArmed) {
                 const mods = Object.keys(this.sticky).filter(name => this.sticky[name]);
@@ -2827,6 +2829,8 @@ const TOOLBAR_DEFAULT = { left: ['ctrl', 'ime'], right: ['clipboard', 'favorites
                     return;
                 }
             }
+            if (this.selectionBlocksInput()) return;
+            this.dismissClipboardSuggestion();
             // The punct slot's MAIN glyph is now ，and the
             // alt is 。— a tap sends ASCII ',' so the engine's punctuator
             // produces ，(the same already-verified path; sending U+FF0C
@@ -3420,8 +3424,15 @@ const TOOLBAR_DEFAULT = { left: ['ctrl', 'ime'], right: ['clipboard', 'favorites
             if (this.bottomSymSplit) {
                 bottom.append(this.specialKey('symbols', t("符号"), () => this.showSymbols(),
                     'kb-mod kb-special kb-unit-9'));
-                bottom.append(this.specialKey('numpad', '123', () => this.showNumpad(),
-                    'kb-special kb-bottom-num kb-unit-9'));
+                bottom.append(this.bottomCtrlKey
+                    ? this.bottomCtrlButton('kb-special kb-bottom-num kb-unit-9', 'numpad')
+                    : this.specialKey('numpad', '123', () => this.showNumpad(),
+                        'kb-special kb-bottom-num kb-unit-9'));
+            } else if (this.bottomCtrlKey) {
+                // 123 位置改为 Ctrl（默认开）：点按切换粘滞 Ctrl，下一字母发
+                // Ctrl+字母组合；长按保留原 123 主入口（符号/数字）。
+                bottom.append(this.bottomCtrlButton('kb-wide-2_1 kb-special',
+                    this.numberFirst ? 'symbols' : 'numpad'));
             } else {
                 bottom.append(this.specialKey('symbols', '123',
                     () => this.numberFirst ? this.showNumpad() : this.showSymbols(),
@@ -4996,6 +5007,23 @@ const TOOLBAR_DEFAULT = { left: ['ctrl', 'ime'], right: ['clipboard', 'favorites
             button.addEventListener('click', action);
             this.bindTouch(button);
             return button;
+        }
+
+        /** 26 键类键盘底行 123 位置的 Ctrl 键（bottomCtrlKey 默认开）。
+         *  点按切换粘滞 Ctrl（点亮后下一字母走 Ctrl+字母组合，组合后自动
+         *  解除）；长按保留原 123 的主入口（非分键模式默认打开数字键盘，
+         *  numberFirst 时打开符号面板；分键模式保留数字键盘入口）。 */
+        bottomCtrlButton(classes, longPress = '') {
+            const button = this.specialKey('bottom-ctrl', 'Ctrl', () => this.toggleBottomCtrl(),
+                classes + ' kb-mod kb-bottom-ctrl', longPress);
+            button.classList.toggle('active', !!(this.sticky && this.sticky.Ctrl));
+            return button;
+        }
+
+        toggleBottomCtrl() {
+            if (!this.sticky) this.sticky = { Ctrl: false, Alt: false, Meta: false, Fn: false };
+            this.sticky.Ctrl = !this.sticky.Ctrl;
+            this.renderCtrlSticky();
         }
 
         // ---- #H 硬件键盘：hwKey 串行队列 + revision 屏障（design
@@ -8595,6 +8623,9 @@ const TOOLBAR_DEFAULT = { left: ['ctrl', 'ime'], right: ['clipboard', 'favorites
                     : mod === 'fn' ? 'Fn' : 'Meta';
                 button.classList.toggle('active', this.sticky[meta]);
             });
+            document.querySelectorAll('.kb-bottom-ctrl').forEach(button => {
+                button.classList.toggle('active', !!(this.sticky && this.sticky.Ctrl));
+            });
             this.renderFnLabels();
         }
 
@@ -11400,15 +11431,18 @@ const TOOLBAR_DEFAULT = { left: ['ctrl', 'ime'], right: ['clipboard', 'favorites
         bindCursorHold(button, action) {
             if (button._cursorHoldBound) return;
             button._cursorHoldBound = true;
+            let lastTouchAt = -Infinity;
             const start = () => {
                 if (this.cursorHold) this.stopCursorHold();
-                button._cursorHoldRepeatFired = false;
+                // 按下即移动一步（一步一震）：按住到初始延迟后按固定节拍
+                // 继续连发；抬手补发的 click 因该标记已置位不再补移。
+                button._cursorHoldFired = true;
                 button.classList.add('active-touch');
                 const hold = { button, delay: null, repeat: null };
                 this.cursorHold = hold;
+                action();
                 hold.delay = setTimeout(() => {
                     if (this.cursorHold !== hold) return;
-                    button._cursorHoldRepeatFired = true;
                     action();
                     hold.repeat = setInterval(() => {
                         if (this.cursorHold === hold) action();
@@ -11420,17 +11454,28 @@ const TOOLBAR_DEFAULT = { left: ['ctrl', 'ime'], right: ['clipboard', 'favorites
                     this.stopCursorHold();
                 }
             };
-            button.addEventListener('touchstart', start, { passive: true });
-            button.addEventListener('mousedown', start);
+            button.addEventListener('touchstart', () => {
+                lastTouchAt = Date.now();
+                start();
+            }, { passive: true });
+            button.addEventListener('mousedown', () => {
+                // Android WebView 会在 touchend 后补发兼容 mousedown；同一次
+                // 按压已在 touchstart 立即移动，不能再算一步。
+                if (Date.now() - lastTouchAt < 800) return;
+                start();
+            });
             button.addEventListener('touchend', stop, { passive: true });
-            button.addEventListener('touchcancel', stop, { passive: true });
+            button.addEventListener('touchcancel', () => {
+                stop();
+                button._cursorHoldFired = false;
+            }, { passive: true });
             button.addEventListener('mouseup', stop);
             button.addEventListener('mouseleave', stop);
             button.addEventListener('click', () => {
-                const repeated = button._cursorHoldRepeatFired;
-                button._cursorHoldRepeatFired = false;
+                const fired = !!button._cursorHoldFired;
+                button._cursorHoldFired = false;
                 this.stopCursorHold();
-                if (!repeated) action();
+                if (!fired) action();
             });
         }
 
@@ -15148,6 +15193,14 @@ const TOOLBAR_DEFAULT = { left: ['ctrl', 'ime'], right: ['clipboard', 'favorites
             if (typeof payload.numberFirst === 'boolean' && payload.numberFirst !== this.numberFirst) {
                 this.numberFirst = payload.numberFirst; this.rerenderLangKeys();
             }
+            if (typeof payload.bottomCtrlKey === 'boolean' && payload.bottomCtrlKey !== this.bottomCtrlKey) {
+                this.bottomCtrlKey = payload.bottomCtrlKey;
+                if (!this.bottomCtrlKey && this.sticky) {
+                    this.sticky.Ctrl = false;
+                    this.renderCtrlSticky();
+                }
+                this.rerenderLangKeys();
+            }
             this.renderCalculator();
             if (typeof payload.inkPinyin === 'boolean') this.inkPinyin = payload.inkPinyin;
             if (Array.isArray(payload.symbolCategories)
@@ -16553,6 +16606,7 @@ const TOOLBAR_DEFAULT = { left: ['ctrl', 'ime'], right: ['clipboard', 'favorites
             hideKeyHidden: keyboard.hideKeyHidden,
             closeFreq: keyboard.closeFreq,
             noRepeatBackspace: keyboard.noRepeatBackspace,
+            bottomCtrlKey: keyboard.bottomCtrlKey,
             lettersVisible: keyboard.lettersVisible,
             candidateMoveCode: keyboard.candidateMoveCode(),
             candidateCursorSelecting: keyboard.candidateCursorSelecting,
