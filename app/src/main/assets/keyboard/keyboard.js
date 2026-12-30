@@ -537,7 +537,7 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
         });
     }
 
-    const KEYBOARD_VERSION = '3.76.52';
+    const KEYBOARD_VERSION = '3.76.55';
     // 光标工具按住连发：按下后先等初始延迟，再按固定节拍连续移动光标。
     const CURSOR_HOLD_DELAY_MS = 350;
     const CURSOR_REPEAT_MS = 80;
@@ -1966,6 +1966,10 @@ const TOOLBAR_DEFAULT = { left: ['ctrl', 'ime'], right: ['clipboard', 'favorites
             this.bottomCtrlKey = true;
             this.bottomCtrlDown = false;
             this.bottomAltDown = false;
+            // 全拼键盘按键自定义标点（设置页「全拼按键标点」）：每行
+            // 「按键=符号」，符号可为任意单个/多个字符；空=用默认表。
+            this.pinyinPunctuationRaw = '';
+            this.pinyinPunctuation = {};
             this.inkPinyin = true;
             this.clipSuggestion = null;
             this.clipboardSuggestion = true;
@@ -6407,6 +6411,34 @@ const TOOLBAR_DEFAULT = { left: ['ctrl', 'ime'], right: ['clipboard', 'favorites
             return true;
         }
 
+        /** 解析设置页保存的自定义全拼按键标点（每行「按键=符号」）。
+         *  值取第一个 = 之后的全部非空字符，允许任意单个/多个字符；
+         *  非法行忽略。空映射 = 全部回落默认表。 */
+        setPinyinPunctuation(raw) {
+            const text = typeof raw === 'string' ? raw : '';
+            const map = {};
+            text.split(/\r?\n/).forEach(line => {
+                const trimmed = line.trim();
+                if (!trimmed || trimmed.startsWith('#')) return;
+                const eq = trimmed.indexOf('=');
+                if (eq <= 0) return;
+                const key = trimmed.slice(0, eq).trim().toLowerCase();
+                if (!/^[a-z]$/.test(key)) return;
+                const value = trimmed.slice(eq + 1).trim();
+                if (!value) return;
+                map[key] = value;
+            });
+            this.pinyinPunctuationRaw = text;
+            this.pinyinPunctuation = map;
+        }
+
+        /** 全拼键盘某字母键自定义标点；仅全拼模式生效，未配置返回 ''。 */
+        pinyinCustomPunctuation(key) {
+            if (this.mode !== 'pinyin') return '';
+            return Object.prototype.hasOwnProperty.call(this.pinyinPunctuation, key)
+                ? this.pinyinPunctuation[key] : '';
+        }
+
         altCandidates(key) {
             // 外挂分组键：包声明的上滑字面优先（数字/符号），中文模式下
             // 也按字面走 sendSymbol，不受 CN_ALTS 影响。
@@ -6414,6 +6446,10 @@ const TOOLBAR_DEFAULT = { left: ['ctrl', 'ime'], right: ['clipboard', 'favorites
             if (typeof customAlt === 'string') return customAlt ? [customAlt] : [];
             const addonAlt = this.addonAlt(key);
             if (addonAlt) return [addonAlt];
+            // 全拼键盘自定义标点：显式配置覆盖默认 CN_ALTS（以及 qwerty
+            // 行默认数字），可落任意单/多字符。
+            const pinyinCustom = this.pinyinCustomPunctuation(key);
+            if (pinyinCustom) return [pinyinCustom];
             // Chinese modes print their own symbol set.
             if (this.chineseSymMode() && CN_ALTS[key]) return [CN_ALTS[key]];
             const layout = LAYOUTS[(MODES[this.mode] || MODES.direct).layout] || LAYOUTS.qwerty;
@@ -6434,6 +6470,8 @@ const TOOLBAR_DEFAULT = { left: ['ctrl', 'ime'], right: ['clipboard', 'favorites
             const custom = this.langKeysTable();
             const cell = custom && custom[key];
             if (cell && cell.alt != null) return cell.alt;
+            const pinyinCustom = this.pinyinCustomPunctuation(key);
+            if (pinyinCustom) return pinyinCustom;
             if (this.chineseSymMode() && CN_ALTS[key]) return CN_ALTS[key];
             const layout = LAYOUTS[(MODES[this.mode] || MODES.direct).layout] || LAYOUTS.qwerty;
             const value = layout.alts[key];
@@ -6672,6 +6710,10 @@ const TOOLBAR_DEFAULT = { left: ['ctrl', 'ime'], right: ['clipboard', 'favorites
             if (symbolCenter && chars.length === 3) {
                 chars.splice(0, 3, upper, alts[0], key);
             }
+            // 全拼 26 键统一：字母键的中格（数字/标点）就是预选格，边缘键
+            // a/l（及 q/p 行首尾）不再被「边缘格预选」抢走——长按松手直接
+            // 落中格符号/数字（用户 2026-12-31 明确 a、l 长按要符号）。
+            const pinyinSymbolKey = this.mode === 'pinyin' && symbolCenter && chars.length === 3;
             const popup = document.getElementById('keyPopup');
             const inner = document.getElementById('keyPopupInner');
             inner.replaceChildren();
@@ -6685,6 +6727,11 @@ const TOOLBAR_DEFAULT = { left: ['ctrl', 'ime'], right: ['clipboard', 'favorites
                     ? (char === ',' ? '，' : '。')
                     : char;
                 item.textContent = glyph;
+                // 自定义标点可为多个字符：按长度缩小字号，避免撑出 47px 格。
+                const glyphLength = Array.from(glyph).length;
+                if (glyphLength > 1) {
+                    item.style.fontSize = Math.max(8, Math.min(16, Math.floor(38 / glyphLength))) + 'px';
+                }
                 inner.append(item);
                 return { item, char, cx: 0, cy: 0 };
             });
@@ -6703,12 +6750,12 @@ const TOOLBAR_DEFAULT = { left: ['ctrl', 'ime'], right: ['clipboard', 'favorites
             // 本就提交句号，体验对齐。仅此一键特判：字母键的
             // 「松手=预选格（中格符号）」语义保持。
             let anchor = symbolCenter && chars.length === 3 ? chars[1] : upper;
-            if (pinyinDigitRow) anchor = alts[0];
+            if (pinyinDigitRow || pinyinSymbolKey) anchor = alts[0];
             if (key === '.' && !this.chineseSymMode()) {
                 anchor = this.altCandidates(key)[0] || upper;
             }
             const rowKeys = [...button.parentElement.children].filter(el => el.classList && el.classList.contains('kb-key'));
-            const edge = !pinyinDigitRow && /^\p{L}$/u.test(key)
+            const edge = !pinyinDigitRow && !pinyinSymbolKey && /^\p{L}$/u.test(key)
                 ? (rowKeys[0] === button ? cells[0]
                     : rowKeys[rowKeys.length - 1] === button ? cells[cells.length - 1] : null) : null;
             const selected = edge || cells.find(cell => cell.char === anchor) || cells[0];
@@ -15273,6 +15320,15 @@ const TOOLBAR_DEFAULT = { left: ['ctrl', 'ime'], right: ['clipboard', 'favorites
                 }
                 this.rerenderLangKeys();
             }
+            // 全拼按键自定义标点：旧 APK 无字段保持空映射（默认表）；变化时
+            // 重画键面角标。
+            if (typeof payload.pinyinPunctuation === 'string' &&
+                payload.pinyinPunctuation !== this.pinyinPunctuationRaw) {
+                this.setPinyinPunctuation(payload.pinyinPunctuation);
+                // updateLabels 不刷新字母键 .kb-alt 角标，必须重画字母层；
+                // 旧 APK 无字段不触发。
+                this.rerenderLangKeys();
+            }
             this.renderCalculator();
             if (typeof payload.inkPinyin === 'boolean') this.inkPinyin = payload.inkPinyin;
             if (Array.isArray(payload.symbolCategories)
@@ -16681,6 +16737,7 @@ const TOOLBAR_DEFAULT = { left: ['ctrl', 'ime'], right: ['clipboard', 'favorites
             bottomCtrlKey: keyboard.bottomCtrlKey,
             bottomCtrlDown: keyboard.bottomCtrlDown,
             bottomAltDown: keyboard.bottomAltDown,
+            pinyinPunctuation: keyboard.pinyinPunctuation,
             lettersVisible: keyboard.lettersVisible,
             candidateMoveCode: keyboard.candidateMoveCode(),
             candidateCursorSelecting: keyboard.candidateCursorSelecting,

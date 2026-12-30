@@ -22,6 +22,11 @@ object InputExperiencePrefs {
         "hapticDuration" to (18 to 1..60),
         "cursorShiftWidth" to (38 to 38..160),
     )
+    private val strings = mapOf(
+        // 全拼键盘按键自定义标点：每行「按键=符号」（符号可为任意单/多字符）。
+        "pinyinPunctuation" to "",
+    )
+    private const val STRING_MAX_LENGTH = 4096
     private fun prefs(context: Context) = context.getSharedPreferences(KEYBOARD_PREFS_FILE, Context.MODE_PRIVATE)
     private fun key(name: String) = "input_$name"
     fun enabled(context: Context, name: String): Boolean {
@@ -34,9 +39,14 @@ object InputExperiencePrefs {
         val fallback = if (name == "hapticAmplitude") intArrayOf(31, 63, 100)[readKeyHapticStrength(context)] else default
         return prefs(context).getInt(key(name), fallback).coerceIn(range)
     }
+    fun text(context: Context, name: String): String {
+        val fallback = strings[name] ?: return ""
+        return prefs(context).getString(key(name), fallback) ?: fallback
+    }
     fun writeState(out: JSONObject, context: Context) {
         booleans.keys.forEach { out.put(it, enabled(context, it)) }
         integers.keys.forEach { out.put(it, number(context, it)) }
+        strings.keys.forEach { out.put(it, text(context, it)) }
         out.put("clipboardPasteLimit", PASTE_CODE_POINTS)
     }
     fun set(context: Context, name: String, value: String): Boolean {
@@ -51,6 +61,11 @@ object InputExperiencePrefs {
                 val n = value.toIntOrNull() ?: return false
                 if (n !in integers.getValue(name).second) return false
                 edit.putInt(key(name), n)
+            }
+            name in strings -> {
+                val text = value.replace("\r\n", "\n").replace('\r', '\n')
+                    .take(STRING_MAX_LENGTH)
+                edit.putString(key(name), text)
             }
             else -> return false
         }

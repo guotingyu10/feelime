@@ -764,6 +764,16 @@
         </span>
         <input type="checkbox" id="bottomCtrlKey" data-keywords="123 ctrl 底行 左下 替换 快捷键 组合键 bottom ctrl key" class="toggle">
       </label>
+      <div class="row stack" id="pinyinPunctuationRow">
+        <label class="row-label" for="pinyinPunctuation">
+          <span data-i18n="input.feel.pinyinPunctuation">全拼按键标点</span>
+          <small data-i18n="input.feel.pinyinPunctuationHint">自定义全拼键盘字母键长按（或上滑）对应的标点：每行写「按键=符号」，符号可以是任意单个或多个字符（如 l=”、a=——）；未写的按键沿用默认，留空全部恢复默认。顶行 qwertyuiop 也可用同样格式改为标点。</small>
+        </label>
+        <textarea id="pinyinPunctuation" rows="3" spellcheck="false" data-i18n-placeholder="input.feel.pinyinPunctuationPlaceholder" placeholder="a=-&#10;s=/&#10;l=”" data-keywords="全拼 按键 标点 符号 自定义 长按 上滑 pinyin punctuation custom"></textarea>
+        <div class="actions">
+          <button class="btn primary" id="applyPinyinPunctuation" type="button" data-i18n="input.feel.pinyinPunctuationSave">保存标点</button>
+        </div>
+      </div>
       <label class="row switch-row" for="bottomSymSplit">
         <span class="row-label">
           <span data-i18n="input.feel.bottomSymSplit">底行符号/数字分键</span>

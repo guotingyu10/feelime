@@ -879,7 +879,7 @@ var __name = (target, value) => __defProp(target, "name", { value, configurable:
     });
   }
   __name(translateStaticUi, "translateStaticUi");
-  const KEYBOARD_VERSION = "3.76.52";
+  const KEYBOARD_VERSION = "3.76.55";
   const CURSOR_HOLD_DELAY_MS = 350;
   const CURSOR_REPEAT_MS = 80;
   const isShortCode = /* @__PURE__ */ __name((text) => /^[0-9]{1,6}$/.test(text), "isShortCode");
@@ -2337,6 +2337,8 @@ var __name = (target, value) => __defProp(target, "name", { value, configurable:
       this.bottomCtrlKey = true;
       this.bottomCtrlDown = false;
       this.bottomAltDown = false;
+      this.pinyinPunctuationRaw = "";
+      this.pinyinPunctuation = {};
       this.inkPinyin = true;
       this.clipSuggestion = null;
       this.clipboardSuggestion = true;
@@ -5894,12 +5896,39 @@ var __name = (target, value) => __defProp(target, "name", { value, configurable:
       this.showFlick(button, dy, dx);
       return true;
     }
+    /** 解析设置页保存的自定义全拼按键标点（每行「按键=符号」）。
+     *  值取第一个 = 之后的全部非空字符，允许任意单个/多个字符；
+     *  非法行忽略。空映射 = 全部回落默认表。 */
+    setPinyinPunctuation(raw) {
+      const text = typeof raw === "string" ? raw : "";
+      const map = {};
+      text.split(/\r?\n/).forEach((line) => {
+        const trimmed = line.trim();
+        if (!trimmed || trimmed.startsWith("#")) return;
+        const eq = trimmed.indexOf("=");
+        if (eq <= 0) return;
+        const key = trimmed.slice(0, eq).trim().toLowerCase();
+        if (!/^[a-z]$/.test(key)) return;
+        const value = trimmed.slice(eq + 1).trim();
+        if (!value) return;
+        map[key] = value;
+      });
+      this.pinyinPunctuationRaw = text;
+      this.pinyinPunctuation = map;
+    }
+    /** 全拼键盘某字母键自定义标点；仅全拼模式生效，未配置返回 ''。 */
+    pinyinCustomPunctuation(key) {
+      if (this.mode !== "pinyin") return "";
+      return Object.prototype.hasOwnProperty.call(this.pinyinPunctuation, key) ? this.pinyinPunctuation[key] : "";
+    }
     altCandidates(key) {
       var _a, _b, _c;
       const customAlt = (_c = (_b = (_a = this.keyboard) == null ? void 0 : _a.keyOptions) == null ? void 0 : _b[key]) == null ? void 0 : _c.altText;
       if (typeof customAlt === "string") return customAlt ? [customAlt] : [];
       const addonAlt = this.addonAlt(key);
       if (addonAlt) return [addonAlt];
+      const pinyinCustom = this.pinyinCustomPunctuation(key);
+      if (pinyinCustom) return [pinyinCustom];
       if (this.chineseSymMode() && CN_ALTS[key]) return [CN_ALTS[key]];
       const layout = LAYOUTS[(MODES[this.mode] || MODES.direct).layout] || LAYOUTS.qwerty;
       if (layout.hintsOnly) return [];
@@ -5913,6 +5942,8 @@ var __name = (target, value) => __defProp(target, "name", { value, configurable:
       const custom = this.langKeysTable();
       const cell = custom && custom[key];
       if (cell && cell.alt != null) return cell.alt;
+      const pinyinCustom = this.pinyinCustomPunctuation(key);
+      if (pinyinCustom) return pinyinCustom;
       if (this.chineseSymMode() && CN_ALTS[key]) return CN_ALTS[key];
       const layout = LAYOUTS[(MODES[this.mode] || MODES.direct).layout] || LAYOUTS.qwerty;
       const value = layout.alts[key];
@@ -6134,6 +6165,7 @@ var __name = (target, value) => __defProp(target, "name", { value, configurable:
       if (symbolCenter && chars.length === 3) {
         chars.splice(0, 3, upper, alts[0], key);
       }
+      const pinyinSymbolKey = this.mode === "pinyin" && symbolCenter && chars.length === 3;
       const popup = document.getElementById("keyPopup");
       const inner = document.getElementById("keyPopupInner");
       inner.replaceChildren();
@@ -6142,6 +6174,10 @@ var __name = (target, value) => __defProp(target, "name", { value, configurable:
         item.className = "kp-item";
         const glyph = customItems ? customItems[index].label : this.chineseSymMode() && (char === "," || char === ".") ? char === "," ? "\uFF0C" : "\u3002" : char;
         item.textContent = glyph;
+        const glyphLength = Array.from(glyph).length;
+        if (glyphLength > 1) {
+          item.style.fontSize = Math.max(8, Math.min(16, Math.floor(38 / glyphLength))) + "px";
+        }
         inner.append(item);
         return { item, char, cx: 0, cy: 0 };
       });
@@ -6156,12 +6192,12 @@ var __name = (target, value) => __defProp(target, "name", { value, configurable:
         cell.cy = r.top + r.height / 2;
       });
       let anchor = symbolCenter && chars.length === 3 ? chars[1] : upper;
-      if (pinyinDigitRow) anchor = alts[0];
+      if (pinyinDigitRow || pinyinSymbolKey) anchor = alts[0];
       if (key === "." && !this.chineseSymMode()) {
         anchor = this.altCandidates(key)[0] || upper;
       }
       const rowKeys = [...button.parentElement.children].filter((el) => el.classList && el.classList.contains("kb-key"));
-      const edge = !pinyinDigitRow && new RegExp("^\\p{L}$", "u").test(key) ? rowKeys[0] === button ? cells[0] : rowKeys[rowKeys.length - 1] === button ? cells[cells.length - 1] : null : null;
+      const edge = !pinyinDigitRow && !pinyinSymbolKey && new RegExp("^\\p{L}$", "u").test(key) ? rowKeys[0] === button ? cells[0] : rowKeys[rowKeys.length - 1] === button ? cells[cells.length - 1] : null : null;
       const selected = edge || cells.find((cell) => cell.char === anchor) || cells[0];
       selected.item.classList.add("sel");
       this.popup = {
@@ -13326,6 +13362,10 @@ var __name = (target, value) => __defProp(target, "name", { value, configurable:
         }
         this.rerenderLangKeys();
       }
+      if (typeof payload.pinyinPunctuation === "string" && payload.pinyinPunctuation !== this.pinyinPunctuationRaw) {
+        this.setPinyinPunctuation(payload.pinyinPunctuation);
+        this.rerenderLangKeys();
+      }
       this.renderCalculator();
       if (typeof payload.inkPinyin === "boolean") this.inkPinyin = payload.inkPinyin;
       if (Array.isArray(payload.symbolCategories) && JSON.stringify(payload.symbolCategories) !== JSON.stringify(this.symbolCategoryPreferences)) {
@@ -14377,6 +14417,7 @@ var __name = (target, value) => __defProp(target, "name", { value, configurable:
       bottomCtrlKey: keyboard.bottomCtrlKey,
       bottomCtrlDown: keyboard.bottomCtrlDown,
       bottomAltDown: keyboard.bottomAltDown,
+      pinyinPunctuation: keyboard.pinyinPunctuation,
       lettersVisible: keyboard.lettersVisible,
       candidateMoveCode: keyboard.candidateMoveCode(),
       candidateCursorSelecting: keyboard.candidateCursorSelecting,

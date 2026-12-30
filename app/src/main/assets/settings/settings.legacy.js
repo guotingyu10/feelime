@@ -1382,7 +1382,11 @@ const I18N = {
     "input.feel.bottomSymSplit": "\u5E95\u884C\u7B26\u53F7/\u6570\u5B57\u5206\u952E",
     "input.feel.bottomSymSplitHint": "\u5F00\u542F\u540E\u62C6\u6210\u7B26\u53F7\u4E0E\u6570\u5B57\u4E24\u4E2A\u952E\uFF0C\u5E76\u81EA\u52A8\u5173\u95ED\u300C123 \u5355\u51FB\u8FDB\u6570\u5B57\u952E\u76D8\u300D\u3002",
     "input.feel.bottomCtrlKey": "123 \u4F4D\u7F6E\u6539\u4E3A Ctrl \u952E",
-    "input.feel.bottomCtrlKeyHint": "\u5F00\u542F\u540E 26 \u952E\u7C7B\u952E\u76D8\u5DE6\u4E0B\u89D2\u7684\u3010123\u3011\u952E\u6539\u4E3A\u3010Ctrl\u3011\u952E\uFF1A\u70B9\u6309\u70B9\u4EAE\u540E\uFF0C\u4E0B\u4E00\u4E2A\u5B57\u6BCD\u53D1\u9001 Ctrl \u7EC4\u5408\u952E\uFF08\u5982 Ctrl+C/V/A/Z\uFF09\uFF0C\u957F\u6309\u4ECD\u53EF\u6253\u5F00\u7B26\u53F7\u6216\u6570\u5B57\u5165\u53E3\u3002\u9ED8\u8BA4\u5F00\u542F\u3002",
+    "input.feel.bottomCtrlKeyHint": "\u5F00\u542F\u540E 26 \u952E\u7C7B\u952E\u76D8\u5DE6\u4E0B\u89D2\u7684\u3010123\u3011\u952E\u6539\u4E3A\u3010Ctrl\u3011\u952E\uFF1A\u6309\u4F4F\u70B9\u4EAE\u540E\uFF0C\u53E6\u4E00\u6307\u70B9\u5B57\u6BCD\u53D1\u9001 Ctrl \u7EC4\u5408\u952E\uFF08\u5982 Ctrl+C/V/A/Z\uFF09\uFF0C\u677E\u624B\u5931\u6548\u3002\u9ED8\u8BA4\u5F00\u542F\u3002",
+    "input.feel.pinyinPunctuation": "\u5168\u62FC\u6309\u952E\u6807\u70B9",
+    "input.feel.pinyinPunctuationHint": "\u81EA\u5B9A\u4E49\u5168\u62FC\u952E\u76D8\u5B57\u6BCD\u952E\u957F\u6309\uFF08\u6216\u4E0A\u6ED1\uFF09\u5BF9\u5E94\u7684\u6807\u70B9\uFF1A\u6BCF\u884C\u5199\u300C\u6309\u952E=\u7B26\u53F7\u300D\uFF0C\u7B26\u53F7\u53EF\u4EE5\u662F\u4EFB\u610F\u5355\u4E2A\u6216\u591A\u4E2A\u5B57\u7B26\uFF08\u5982 l=\u201D\u3001a=\u2014\u2014\uFF09\uFF1B\u672A\u5199\u7684\u6309\u952E\u6CBF\u7528\u9ED8\u8BA4\uFF0C\u7559\u7A7A\u5168\u90E8\u6062\u590D\u9ED8\u8BA4\u3002\u9876\u884C qwertyuiop \u4E5F\u53EF\u7528\u540C\u6837\u683C\u5F0F\u6539\u4E3A\u6807\u70B9\u3002",
+    "input.feel.pinyinPunctuationPlaceholder": "a=-\ns=/\nl=\u201D",
+    "input.feel.pinyinPunctuationSave": "\u4FDD\u5B58\u6807\u70B9",
     "search.clear": "\u6E05\u7A7A\u641C\u7D22",
     "voice.first": "\u8BED\u97F3\u4F18\u5148\u6A21\u5F0F",
     "voice.firstHint": "\u6253\u5F00\u8F93\u5165\u6846\u65F6\u53EA\u663E\u793A\u60AC\u6D6E\u8BDD\u7B52\u548C\u952E\u76D8\u56FE\u6807\u3002\u70B9\u4E00\u4E0B\u5F00\u59CB\uFF0C\u518D\u70B9\u505C\u6B62\u3002\u4E5F\u53EF\u4EE5\u6309\u4F4F\u8BF4\u8BDD\uFF0C\u677E\u5F00\u7ED3\u675F\u3002",
@@ -2606,7 +2610,11 @@ const I18N = {
     "input.feel.bottomSymSplit": "Split bottom symbols/digits key",
     "input.feel.bottomSymSplitHint": "Splits symbols and numbers into two keys. Enabling this turns off Tap 123 for numbers.",
     "input.feel.bottomCtrlKey": "Use Ctrl in the 123 position",
-    "input.feel.bottomCtrlKeyHint": "Replaces the 123 key at the bottom-left of 26-key keyboards with Ctrl: tap to arm it, then the next letter sends a Ctrl combo (such as Ctrl+C/V/A/Z); long-press still opens symbols or numbers. On by default.",
+    "input.feel.bottomCtrlKeyHint": "Replaces the 123 key at the bottom-left of 26-key keyboards with Ctrl: hold it to arm, then tap a letter with another finger to send a Ctrl combo (such as Ctrl+C/V/A/Z); release to disarm. On by default.",
+    "input.feel.pinyinPunctuation": "Pinyin key punctuation",
+    "input.feel.pinyinPunctuationHint": "Customize the punctuation shown on long-press (or swipe-up) of letters on the full Pinyin keyboard: one entry per line as key=symbol, where symbol can be any single or multiple characters (e.g. l=\u201D, a=\u2014\u2014). Unlisted keys keep their defaults; leave empty to restore all defaults. Top-row qwertyuiop keys can be overridden the same way.",
+    "input.feel.pinyinPunctuationPlaceholder": "a=-\ns=/\nl=\u201D",
+    "input.feel.pinyinPunctuationSave": "Save punctuation",
     "search.clear": "Clear search",
     "voice.first": "Voice-first mode",
     "voice.firstHint": "Open text fields with just a floating microphone and a keyboard icon. Tap to start and tap again to stop, or hold to talk and release to finish.",
@@ -4725,8 +4733,35 @@ function renderExperience(state) {
     if (output) output.textContent = $(key).value + experienceUnit(key);
   });
   $("hapticAmplitude").disabled = state.keyHapticAmplitude === false;
+  const pinyinPunct = $("pinyinPunctuation");
+  if (pinyinPunct && document.activeElement !== pinyinPunct) {
+    pinyinPunct.value = typeof state.pinyinPunctuation === "string" ? state.pinyinPunctuation : "";
+  }
 }
 __name(renderExperience, "renderExperience");
+function normalizePinyinPunctuation(raw) {
+  const lines = [];
+  String(raw || "").split(/\r?\n/).forEach((line) => {
+    const text = line.trim();
+    if (!text || text.startsWith("#")) return;
+    const eq = text.indexOf("=");
+    if (eq <= 0) return;
+    const key = text.slice(0, eq).trim().toLowerCase();
+    if (!/^[a-z]$/.test(key)) return;
+    const value = text.slice(eq + 1).trim();
+    if (!value) return;
+    lines.push(key + "=" + value);
+  });
+  return lines.join("\n");
+}
+__name(normalizePinyinPunctuation, "normalizePinyinPunctuation");
+const applyPinyinPunctuation = $("applyPinyinPunctuation");
+if (applyPinyinPunctuation) applyPinyinPunctuation.addEventListener("click", () => {
+  const input = $("pinyinPunctuation");
+  const normalized = normalizePinyinPunctuation(input.value);
+  input.value = normalized;
+  call("setInputOption", "pinyinPunctuation", normalized);
+});
 EXPERIENCE_BOOLS.forEach((key) => $(key).addEventListener("change", () => {
   if (key === "numberFirst" && $(key).checked) {
     if ($("bottomSymSplit").checked) setNote("bottomNumberModeNote", t("experience.disabledSplit"));

@@ -2007,6 +2007,66 @@ test('pinyin top-row long-press centers and preselects the digit', () => {
     }
 });
 
+// 全拼 a / l 是行首行尾，旧逻辑被「边缘格预选」抢走（长按落大写/小写），
+// 2026-12-31 用户要求改为和其余字母键一致：长按松手直接落中格符号。
+test('pinyin edge keys a and l long-press preselect and commit their symbols', () => {
+    for (const [keyName, upper, symbol, lower] of [['a', 'A', '-', 'a'], ['l', 'L', '”', 'l']]) {
+        const world = fresh({ mode: 'pinyin' });
+        const key = world.key(keyName);
+        world.touchDown(key);
+        world.clock.advance(360);
+        const items = [...world.document.querySelectorAll('#keyPopup .kp-item')];
+        equal(items.map(el => el.textContent).join(''), upper + symbol + lower,
+            keyName + ' popup order: uppercase / symbol / lowercase');
+        const sel = items.filter(el => el.classList.contains('sel'));
+        equal(sel.length, 1, keyName + ' one preselected cell');
+        equal(sel[0].textContent, symbol, keyName + ' preselects the centered symbol');
+        world.touchUp(key);
+        const commits = world.native.of('commitText').map(c => c.args[0]);
+        equal(commits[commits.length - 1], symbol, keyName + ' release commits the symbol');
+    }
+});
+
+test('pinyin custom punctuation: overrides symbol per key, supports multi-char, fallback defaults', () => {
+    const raw = '# comment\na=——\nL=。”\nbad line\ns=\nq=？！';
+    const world = fresh({ mode: 'pinyin', pinyinPunctuation: raw });
+    equal(world.key('a').querySelector('.kb-alt').textContent, '——', 'custom multi-char hint');
+    equal(world.key('l').querySelector('.kb-alt').textContent, '。”', 'uppercase key normalized to lowercase');
+    equal(world.key('s').querySelector('.kb-alt').textContent, '/', 'blank value falls back to default');
+    equal(world.key('q').querySelector('.kb-alt').textContent, '？！', 'top-row digit can be overridden by custom punctuation');
+    const aKey = world.key('a');
+    world.touchDown(aKey);
+    world.clock.advance(360);
+    const items = [...world.document.querySelectorAll('#keyPopup .kp-item')];
+    equal(items.map(el => el.textContent).join(''), 'A——a', 'custom symbol sits in the center cell');
+    equal(items.filter(el => el.classList.contains('sel')).map(el => el.textContent).join(''), '——',
+        'custom cell preselected');
+    world.touchUp(aKey);
+    const commits = world.native.of('commitText').map(c => c.args[0]);
+    equal(commits[commits.length - 1], '——', 'multi-char symbol commits as one literal payload');
+    // 顶行 q 覆盖后也选中中格标点而不是数字。
+    const qKey = world.key('q');
+    world.touchDown(qKey);
+    world.clock.advance(360);
+    const qSel = [...world.document.querySelectorAll('#keyPopup .kp-item')]
+        .filter(el => el.classList.contains('sel'));
+    equal(qSel.length, 1, 'overridden top-row key has one preselected cell');
+    equal(qSel[0].textContent, '？！', 'overridden top-row key preselects the custom symbol');
+    world.touchUp(qKey);
+    // 运行中收到新映射（设置页保存广播）即时刷新键面角标。
+    world.hello({ mode: 'pinyin', pinyinPunctuation: 'a=※\nl=…' });
+    equal(world.key('a').querySelector('.kb-alt').textContent, '※', 'live hello refreshes custom hint');
+    equal(world.key('l').querySelector('.kb-alt').textContent, '…', 'live hello refreshes second key hint');
+    // 仅全拼生效：其它 Chinese 模式忽略自定义映射。
+    world.hello({ mode: 'double-pinyin' });
+    equal(world.key('a').querySelector('.kb-alt').textContent, '-', 'double-pinyin keeps default alts');
+    // hello 清空映射恢复默认；空键面不再保留旧值。
+    world.hello({ mode: 'pinyin', pinyinPunctuation: '' });
+    equal(world.key('a').querySelector('.kb-alt').textContent, '-', 'clearing restores default a');
+    equal(world.key('q').querySelector('.kb-alt').textContent, '1', 'clearing restores default q digit');
+    equal(world.context.window.Feelime.debugState().pinyinPunctuation.a, undefined, 'debug state reflects cleared map');
+});
+
 // x 键角标与长按同字：中文态 x 的角标、弹层候选、落字都是全角 。，
 // 不再出现「键面 . / 输入 。」的不一致。
 test('pinyin x key face and long-press both show the full-width period', () => {

@@ -1250,7 +1250,11 @@ const I18N = {
         "input.feel.bottomSymSplit": "底行符号/数字分键",
         "input.feel.bottomSymSplitHint": "开启后拆成符号与数字两个键，并自动关闭「123 单击进数字键盘」。",
         "input.feel.bottomCtrlKey": "123 位置改为 Ctrl 键",
-        "input.feel.bottomCtrlKeyHint": "开启后 26 键类键盘左下角的【123】键改为【Ctrl】键：点按点亮后，下一个字母发送 Ctrl 组合键（如 Ctrl+C/V/A/Z），长按仍可打开符号或数字入口。默认开启。",
+        "input.feel.bottomCtrlKeyHint": "开启后 26 键类键盘左下角的【123】键改为【Ctrl】键：按住点亮后，另一指点字母发送 Ctrl 组合键（如 Ctrl+C/V/A/Z），松手失效。默认开启。",
+        "input.feel.pinyinPunctuation": "全拼按键标点",
+        "input.feel.pinyinPunctuationHint": "自定义全拼键盘字母键长按（或上滑）对应的标点：每行写「按键=符号」，符号可以是任意单个或多个字符（如 l=”、a=——）；未写的按键沿用默认，留空全部恢复默认。顶行 qwertyuiop 也可用同样格式改为标点。",
+        "input.feel.pinyinPunctuationPlaceholder": "a=-\ns=/\nl=”",
+        "input.feel.pinyinPunctuationSave": "保存标点",
         "search.clear": "清空搜索",
         "voice.first": "语音优先模式",
         "voice.firstHint": "打开输入框时只显示悬浮话筒和键盘图标。点一下开始，再点停止。也可以按住说话，松开结束。",
@@ -2472,7 +2476,11 @@ const I18N = {
         "input.feel.bottomSymSplit": "Split bottom symbols/digits key",
         "input.feel.bottomSymSplitHint": "Splits symbols and numbers into two keys. Enabling this turns off Tap 123 for numbers.",
         "input.feel.bottomCtrlKey": "Use Ctrl in the 123 position",
-        "input.feel.bottomCtrlKeyHint": "Replaces the 123 key at the bottom-left of 26-key keyboards with Ctrl: tap to arm it, then the next letter sends a Ctrl combo (such as Ctrl+C/V/A/Z); long-press still opens symbols or numbers. On by default.",
+        "input.feel.bottomCtrlKeyHint": "Replaces the 123 key at the bottom-left of 26-key keyboards with Ctrl: hold it to arm, then tap a letter with another finger to send a Ctrl combo (such as Ctrl+C/V/A/Z); release to disarm. On by default.",
+        "input.feel.pinyinPunctuation": "Pinyin key punctuation",
+        "input.feel.pinyinPunctuationHint": "Customize the punctuation shown on long-press (or swipe-up) of letters on the full Pinyin keyboard: one entry per line as key=symbol, where symbol can be any single or multiple characters (e.g. l=”, a=——). Unlisted keys keep their defaults; leave empty to restore all defaults. Top-row qwertyuiop keys can be overridden the same way.",
+        "input.feel.pinyinPunctuationPlaceholder": "a=-\ns=/\nl=”",
+        "input.feel.pinyinPunctuationSave": "Save punctuation",
         "search.clear": "Clear search",
         "voice.first": "Voice-first mode",
         "voice.firstHint": "Open text fields with just a floating microphone and a keyboard icon. Tap to start and tap again to stop, or hold to talk and release to finish.",
@@ -4797,7 +4805,34 @@ function renderExperience(state) {
         if (output) output.textContent = $(key).value + experienceUnit(key);
     });
     $('hapticAmplitude').disabled = state.keyHapticAmplitude === false;
+    const pinyinPunct = $('pinyinPunctuation');
+    if (pinyinPunct && document.activeElement !== pinyinPunct) {
+        pinyinPunct.value = typeof state.pinyinPunctuation === 'string' ? state.pinyinPunctuation : '';
+    }
 }
+// 全拼按键标点：只保留合法「单字母=非空符号」行，按键统一小写。
+function normalizePinyinPunctuation(raw) {
+    const lines = [];
+    String(raw || '').split(/\r?\n/).forEach(line => {
+        const text = line.trim();
+        if (!text || text.startsWith('#')) return;
+        const eq = text.indexOf('=');
+        if (eq <= 0) return;
+        const key = text.slice(0, eq).trim().toLowerCase();
+        if (!/^[a-z]$/.test(key)) return;
+        const value = text.slice(eq + 1).trim();
+        if (!value) return;
+        lines.push(key + '=' + value);
+    });
+    return lines.join('\n');
+}
+const applyPinyinPunctuation = $('applyPinyinPunctuation');
+if (applyPinyinPunctuation) applyPinyinPunctuation.addEventListener('click', () => {
+    const input = $('pinyinPunctuation');
+    const normalized = normalizePinyinPunctuation(input.value);
+    input.value = normalized;
+    call('setInputOption', 'pinyinPunctuation', normalized);
+});
 EXPERIENCE_BOOLS.forEach(key => $(key).addEventListener('change', () => {
     if (key === 'numberFirst' && $(key).checked) {
         if ($('bottomSymSplit').checked) setNote('bottomNumberModeNote', t('experience.disabledSplit'));

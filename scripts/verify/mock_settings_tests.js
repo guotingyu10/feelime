@@ -5236,6 +5236,26 @@ test('bottom Ctrl key switch: defaults on, echoes state, toggles via setInputOpt
         'disabling persists bottomCtrlKey=0');
 });
 
+test('pinyin punctuation editor: echoes state, normalizes lines, saves via setInputOption', () => {
+    const world = new SettingsWorld();
+    const input = world.$('pinyinPunctuation');
+    const button = world.$('applyPinyinPunctuation');
+    assert(input && button, 'pinyin punctuation editor exists');
+    world.push({ ...BASE_STATE, pinyinPunctuation: 'a=-\nl=”' });
+    equal(input.value, 'a=-\nl=”', 'editor echoes saved mapping');
+    input.value = '  A = —— \nbad line\ns=\n# note\n L=。”\nq=？！';
+    button.listeners.find(l => l.type === 'click').handler();
+    equal(world.lastCall('setInputOption').args, ['pinyinPunctuation', 'a=——\nl=。”\nq=？！', world.token],
+        'normalized single/multi-char entries persist (invalid and blank lines dropped)');
+    equal(input.value, 'a=——\nl=。”\nq=？！', 'editor shows normalized value');
+    input.value = '';
+    button.listeners.find(l => l.type === 'click').handler();
+    equal(world.lastCall('setInputOption').args, ['pinyinPunctuation', '', world.token],
+        'clearing saves empty mapping to restore defaults');
+    world.push({ ...BASE_STATE, pinyinPunctuation: '' });
+    equal(input.value, '', 'empty state renders empty editor');
+});
+
 // 统计必须在全部测试注册之后求值（曾因提前求值吞掉尾部用例的失败，
 // 119/119 假绿实为 118/119——codex 复审 P1；2026-11-15 再犯：strip 用例
 // append 在汇总之后，FAIL 不影响退出码——汇总块必须在真实文件末尾）。
