@@ -229,6 +229,8 @@ const val PREF_DELETE_TOAST = "delete_toast"
 /** 选词后不再显示其他候选词、一次选词只选一个（默认开）：选词提交后
  *  结束组合并丢弃剩余未选输入，候选条不再出现后继候选。 */
 const val PREF_PICK_ONCE = "pick_once"
+/** 不连续输入退格键（默认开）：按住退格键只删一次，抬手再次按下才继续删。 */
+const val PREF_NO_REPEAT_BACKSPACE = "no_repeat_backspace"
 /** 键盘收起键落在候选条左侧还是右侧（默认 left）。 */
 const val PREF_HIDE_SIDE = "hide_side"
 /** 是否隐藏键盘收回按钮（默认开）：开启后键盘侧隐藏 #hide，靠系统返回键收键盘。 */
@@ -418,6 +420,10 @@ fun readDeleteToast(context: Context): Boolean =
 fun readPickOnce(context: Context): Boolean =
     context.getSharedPreferences(KEYBOARD_PREFS_FILE, Context.MODE_PRIVATE)
         .getBoolean(PREF_PICK_ONCE, true)
+
+fun readNoRepeatBackspace(context: Context): Boolean =
+    context.getSharedPreferences(KEYBOARD_PREFS_FILE, Context.MODE_PRIVATE)
+        .getBoolean(PREF_NO_REPEAT_BACKSPACE, true)
 
 /** 收起键位置：只认 left/right，坏值回落默认 left。 */
 fun readHideSide(context: Context): String {
@@ -1222,6 +1228,7 @@ class SettingsBridge(
             .put("toastMs", readToastMs(context))
             .put("deleteToast", readDeleteToast(context))
             .put("pickOnce", readPickOnce(context))
+            .put("noRepeatBackspace", readNoRepeatBackspace(context))
             .put("hideSide", readHideSide(context))
             .put("hideKeyHidden", readHideKeyHidden(context))
             .put("disabledCandidates", JSONArray().apply {
@@ -2503,6 +2510,17 @@ class SettingsBridge(
     fun setPickOnce(on: Boolean, token: String) = guarded(token) {
         context.getSharedPreferences(KEYBOARD_PREFS_FILE, Context.MODE_PRIVATE)
             .edit().putBoolean(PREF_PICK_ONCE, on).commit()
+        context.sendBroadcast(
+            Intent(ACTION_KEYBOARD_PREFS_CHANGED).setPackage(context.packageName),
+        )
+        pushState()
+    }
+
+    /** 不连续输入退格键：按住退格只删一次，抬手再次按下才继续删，默认开。 */
+    @JavascriptInterface
+    fun setNoRepeatBackspace(on: Boolean, token: String) = guarded(token) {
+        context.getSharedPreferences(KEYBOARD_PREFS_FILE, Context.MODE_PRIVATE)
+            .edit().putBoolean(PREF_NO_REPEAT_BACKSPACE, on).commit()
         context.sendBroadcast(
             Intent(ACTION_KEYBOARD_PREFS_CHANGED).setPackage(context.packageName),
         )

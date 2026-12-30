@@ -963,6 +963,8 @@ const I18N = {
     "input.feel.deleteToastHint": "\u7981\u7528\u5019\u9009\u8BCD\u540E\u5F39\u51FA\u300C\u5DF2\u7981\u7528\u5019\u9009\u8BCD\u300D\u63D0\u793A\u6761\uFF1B\u9ED8\u8BA4\u5173\u95ED\uFF0C\u7981\u7528\u672C\u8EAB\u7167\u5E38\u6267\u884C\u3002",
     "input.feel.pickOnce": "\u9009\u8BCD\u4E00\u6B21",
     "input.feel.pickOnceHint": "\u9009\u4E00\u4E2A\u8BCD\u540E\u7ACB\u5373\u4E0A\u5C4F\u3001\u4E22\u5F03\u5269\u4F59\u672A\u9009\u8F93\u5165\uFF0C\u5019\u9009\u8BCD\u4E0D\u518D\u51FA\u73B0\uFF1B\u4E00\u6B21\u53EA\u9009\u4E00\u4E2A\u8BCD\u3002\u9ED8\u8BA4\u5F00\u542F\uFF0C\u5173\u95ED\u5219\u7EC4\u8BCD\u53EF\u8FDE\u7EED\u9009\u8BCD\u3002",
+    "input.feel.noRepeatBackspace": "\u4E0D\u8FDE\u7EED\u8F93\u5165\u9000\u683C\u952E",
+    "input.feel.noRepeatBackspaceHint": "\u5F00\u542F\u540E\u6309\u4F4F\u9000\u683C\u952E\u53EA\u5220\u9664\u4E00\u4E2A\u5B57\u7B26\uFF0C\u9700\u62AC\u624B\u518D\u6B21\u6309\u4E0B\u624D\u4F1A\u7EE7\u7EED\u5220\u9664\uFF0C\u907F\u514D\u957F\u6309\u8BEF\u5220\uFF1B\u9ED8\u8BA4\u5F00\u542F\u3002\u5173\u95ED\u5219\u6062\u590D\u957F\u6309\u8FDE\u7EED\u9000\u683C\u3002",
     "input.feel.hideKeyHidden": "\u9690\u85CF\u952E\u76D8\u6536\u56DE\u6309\u94AE",
     "input.feel.hideKeyHiddenHint": "\u5F00\u542F\u540E\u9690\u85CF\u5C4F\u5E55\u952E\u76D8\u4E0A\u7684\u6536\u56DE\u6309\u94AE\uFF0C\u7528\u5B89\u5353\u7CFB\u7EDF\u8FD4\u56DE\u952E\u6536\u56DE\u952E\u76D8\uFF1B\u9ED8\u8BA4\u5F00\u542F\u3002",
     "input.feel.closeFreq": "\u5173\u95ED\u8C03\u9891",
@@ -2192,6 +2194,8 @@ const I18N = {
     "input.feel.deleteToastHint": "Show a toast after disabling a candidate. Off by default; the word stays hidden either way.",
     "input.feel.pickOnce": "Pick once",
     "input.feel.pickOnceHint": "After picking a word, commit it immediately and discard the remaining unselected input; candidates no longer appear. One pick selects just one word. On by default; turn off for continuous multi-word selection.",
+    "input.feel.noRepeatBackspace": "No hold-to-repeat backspace",
+    "input.feel.noRepeatBackspaceHint": "Delete just one character per press; lift your finger and press again to delete more, preventing accidental long-press deletion. On by default; turn off to restore hold-to-repeat.",
     "input.feel.hideKeyHidden": "Hide keyboard-dismiss key",
     "input.feel.hideKeyHiddenHint": "Turn on to hide the dismiss key and use the Android back key instead. On by default.",
     "input.feel.closeFreq": "Disable frequency tuning",
@@ -3991,6 +3995,8 @@ function renderFeel(state) {
   if (deleteToast) deleteToast.checked = state.deleteToast === true;
   const pickOnce = $("pickOnce");
   if (pickOnce) pickOnce.checked = state.pickOnce !== false;
+  const noRepeatBackspace = $("noRepeatBackspace");
+  if (noRepeatBackspace) noRepeatBackspace.checked = state.noRepeatBackspace !== false;
   const hideKeyHidden = $("hideKeyHidden");
   if (hideKeyHidden) hideKeyHidden.checked = state.hideKeyHidden !== false;
   const closeFreq = $("closeFreq");
@@ -8361,6 +8367,7 @@ $("toastMs").addEventListener("input", (event) => {
 $("toastMs").addEventListener("change", (event) => call("setToastMs", parseInt(event.target.value, 10)));
 $("deleteToast").addEventListener("change", (event) => call("setDeleteToast", event.target.checked));
 $("pickOnce").addEventListener("change", (event) => call("setPickOnce", event.target.checked));
+$("noRepeatBackspace").addEventListener("change", (event) => call("setNoRepeatBackspace", event.target.checked));
 $("hideKeyHidden").addEventListener("change", (event) => call("setHideKeyHidden", event.target.checked));
 $("closeFreq").addEventListener("change", (event) => call("setCloseFreq", event.target.checked));
 $("hideSide").addEventListener("change", (event) => call("setHideSide", event.target.value));

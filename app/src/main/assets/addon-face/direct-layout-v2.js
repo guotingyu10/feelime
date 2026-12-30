@@ -285,7 +285,7 @@
                     }
                 }, 350);
             }
-            if (!hold && inherited(key) && isBackspace(key)) {
+            if (!hold && inherited(key) && isBackspace(key) && (!opts.repeatBackspace || opts.repeatBackspace())) {
                 s.holdTimer = setTimeout(function () {
                     s.consumed = true;
                     s.repeatTimer = setInterval(function () { apply(key, 'hold', key.tap, null); }, 75);

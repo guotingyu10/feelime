@@ -3212,6 +3212,14 @@ class FeelimeService : InputMethodService(), AsrEngine.Listener, InkEngineListen
             hwKeyOwnership[ownershipKey] = "consumed"
             return true
         }
+        // 不连续输入退格键（默认开）：外接键盘按住 DEL 的自动重复也吞掉，
+        // 与屏幕键盘「一次按压只删一次」一致；首次 DOWN 照常放行。
+        if (keyCode == KeyEvent.KEYCODE_DEL && event.repeatCount > 0 &&
+            !hwKeyCombo(event) && com.feelime.ime.readNoRepeatBackspace(this)
+        ) {
+            hwKeyOwnership[ownershipKey] = "consumed"
+            return true
+        }
         // 归属延续（codex P1-2）：同次按压的 repeat 按首次类别执行——
         // meta/ready/mode 中途变化不换语义。containsKey 区分「未记录」
         // 与「已决定放行」（null 值）——放行记录同样延续放行。
@@ -3527,6 +3535,7 @@ class FeelimeService : InputMethodService(), AsrEngine.Listener, InkEngineListen
             .put("toastMs", readToastMs(this))
             .put("deleteToast", readDeleteToast(this))
             .put("pickOnce", readPickOnce(this))
+            .put("noRepeatBackspace", readNoRepeatBackspace(this))
             // 选中文字保护：当前编辑框是否处于选中态（输入锁定，键盘页提示）。
             .put("selectionLocked", isSelectionLocked())
             .put("hideSide", readHideSide(this))
@@ -4852,6 +4861,10 @@ class FeelimeService : InputMethodService(), AsrEngine.Listener, InkEngineListen
                 }
                 "pickOnce" -> {
                     keyboardPrefs.edit().putBoolean(PREF_PICK_ONCE, value == "1" || value == "true").commit()
+                    ACTION_KEYBOARD_PREFS_CHANGED
+                }
+                "noRepeatBackspace" -> {
+                    keyboardPrefs.edit().putBoolean(PREF_NO_REPEAT_BACKSPACE, value == "1" || value == "true").commit()
                     ACTION_KEYBOARD_PREFS_CHANGED
                 }
                 "hideSide" -> {

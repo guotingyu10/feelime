@@ -830,6 +830,8 @@ const I18N = {
         "input.feel.deleteToastHint": "禁用候选词后弹出「已禁用候选词」提示条；默认关闭，禁用本身照常执行。",
         "input.feel.pickOnce": "选词一次",
         "input.feel.pickOnceHint": "选一个词后立即上屏、丢弃剩余未选输入，候选词不再出现；一次只选一个词。默认开启，关闭则组词可连续选词。",
+        "input.feel.noRepeatBackspace": "不连续输入退格键",
+        "input.feel.noRepeatBackspaceHint": "开启后按住退格键只删除一个字符，需抬手再次按下才会继续删除，避免长按误删；默认开启。关闭则恢复长按连续退格。",
         "input.feel.hideKeyHidden": "隐藏键盘收回按钮",
         "input.feel.hideKeyHiddenHint": "开启后隐藏屏幕键盘上的收回按钮，用安卓系统返回键收回键盘；默认开启。",
         "input.feel.closeFreq": "关闭调频",
@@ -2058,6 +2060,8 @@ const I18N = {
         "input.feel.deleteToastHint": "Show a toast after disabling a candidate. Off by default; the word stays hidden either way.",
         "input.feel.pickOnce": "Pick once",
         "input.feel.pickOnceHint": "After picking a word, commit it immediately and discard the remaining unselected input; candidates no longer appear. One pick selects just one word. On by default; turn off for continuous multi-word selection.",
+        "input.feel.noRepeatBackspace": "No hold-to-repeat backspace",
+        "input.feel.noRepeatBackspaceHint": "Delete just one character per press; lift your finger and press again to delete more, preventing accidental long-press deletion. On by default; turn off to restore hold-to-repeat.",
         "input.feel.hideKeyHidden": "Hide keyboard-dismiss key",
         "input.feel.hideKeyHiddenHint": "Turn on to hide the dismiss key and use the Android back key instead. On by default.",
         "input.feel.closeFreq": "Disable frequency tuning",
@@ -4025,6 +4029,9 @@ function renderFeel(state) {
     // 选词一次：默认开，state 未下发时也按开回显（与 native 默认对齐）。
     const pickOnce = $("pickOnce");
     if (pickOnce) pickOnce.checked = state.pickOnce !== false;
+    // 不连续输入退格键：默认开，state 未下发时也按开回显（与 native 默认对齐）。
+    const noRepeatBackspace = $("noRepeatBackspace");
+    if (noRepeatBackspace) noRepeatBackspace.checked = state.noRepeatBackspace !== false;
     // 隐藏键盘收回按钮：默认开，state 未下发时也按开回显（与 native 默认对齐）。
     const hideKeyHidden = $("hideKeyHidden");
     if (hideKeyHidden) hideKeyHidden.checked = state.hideKeyHidden !== false;
@@ -8455,6 +8462,7 @@ $("toastMs").addEventListener("input", event => {
 $("toastMs").addEventListener("change", event => call("setToastMs", parseInt(event.target.value, 10)));
 $("deleteToast").addEventListener("change", event => call("setDeleteToast", event.target.checked));
 $("pickOnce").addEventListener("change", event => call("setPickOnce", event.target.checked));
+$("noRepeatBackspace").addEventListener("change", event => call("setNoRepeatBackspace", event.target.checked));
 $("hideKeyHidden").addEventListener("change", event => call("setHideKeyHidden", event.target.checked));
 $("closeFreq").addEventListener("change", event => call("setCloseFreq", event.target.checked));
 $("hideSide").addEventListener("change", event => call("setHideSide", event.target.value));

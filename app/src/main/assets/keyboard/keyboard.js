@@ -537,7 +537,7 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
         });
     }
 
-    const KEYBOARD_VERSION = '3.76.46';
+    const KEYBOARD_VERSION = '3.76.47';
     // 光标工具按住连发：按下后先等初始延迟，再按固定节拍连续移动光标。
     const CURSOR_HOLD_DELAY_MS = 350;
     const CURSOR_REPEAT_MS = 80;
@@ -1980,6 +1980,9 @@ const TOOLBAR_DEFAULT = { left: ['ctrl', 'ime'], right: ['clipboard', 'favorites
             // 选词一次（默认开）：选词提交后结束组合、丢弃剩余未选输入，
             // 候选条不再出现后继候选。hello 下发；旧 APK 无字段保持默认开。
             this.pickOnce = true;
+            // 不连续输入退格键（默认开）：按住退格只删一次，抬手再次按下才继续删。
+            // 关闭则恢复长按 390ms 后 75ms 连发；hello 下发，旧 APK 无字段保持开。
+            this.noRepeatBackspace = true;
             // 选词在途门闩：choosePoolCandidate 发出引擎选词后置位，等携带
             // commit 的回声到达时消费。避免把「组合中按空格/标点确认头部」
             // 之外的普通回声误判成选词成功。
@@ -4844,6 +4847,8 @@ const TOOLBAR_DEFAULT = { left: ['ctrl', 'ime'], right: ['clipboard', 'favorites
                 scrubSpeed: this.scrubSpeed,
                 spaceHold: () => this.beginSpaceHold(),
                 onPress: () => this.nativeKeyFeedback(),
+                // v2 直出键面共用退格连发口径：模式开启时不起 repeatTimer。
+                repeatBackspace: () => !this.noRepeatBackspace,
                 imeSwitchLabels: () => ({main:this.keyboardShort(this.currentKeyboardId()), alt:this.keyboardShort(this.quickSwitchTarget())}),
                 cursorGesture: key => {
                     const composition = this.composing;
@@ -5463,7 +5468,12 @@ const TOOLBAR_DEFAULT = { left: ['ctrl', 'ime'], right: ['clipboard', 'favorites
                         if (!this.swiping) { longFired = true; if (customHold) this.runDirectAction(customHold,{element:button}); }
                     }, this.holdMs);
                 } else if (button.dataset.lp === 'repeat') {
-                    holdTimer = setTimeout(() => { repeatTimer = setInterval(() => button.click(), 75); }, this.holdMs + 40);
+                    // 不连续输入退格键（默认开）：退格键长按不起连发计时器，
+                    // 抬手时浏览器补发的那一次 click 仍删一个字符；须再次
+                    // 按下才继续删。其余 repeat 键（回车/符号删除等）不受影响。
+                    if (!(button.dataset.role === 'backspace' && this.noRepeatBackspace)) {
+                        holdTimer = setTimeout(() => { repeatTimer = setInterval(() => button.click(), 75); }, this.holdMs + 40);
+                    }
                 } else if (button.dataset.lp === 'popup' && button.dataset.key) {
                     holdTimer = setTimeout(() => {
                         this.traceTouch('popup-timer-fire/' + (press?.id ?? '?'));
@@ -15141,6 +15151,10 @@ const TOOLBAR_DEFAULT = { left: ['ctrl', 'ime'], right: ['clipboard', 'favorites
             if (toastMs >= 300 && toastMs <= 10000) this.toastMs = toastMs;
             // 旧 APK 不带该字段时保持默认关。
             if (typeof payload.deleteToast === 'boolean') this.deleteToast = payload.deleteToast;
+            // 旧 APK 不带该字段时保持默认开（不连续输入退格键）。
+            if (typeof payload.noRepeatBackspace === 'boolean') {
+                this.noRepeatBackspace = payload.noRepeatBackspace;
+            }
             // 旧 APK 不带该字段时保持默认开（选词一次）。
             if (typeof payload.pickOnce === 'boolean') {
                 this.pickOnce = payload.pickOnce;
@@ -16513,6 +16527,7 @@ const TOOLBAR_DEFAULT = { left: ['ctrl', 'ime'], right: ['clipboard', 'favorites
             hideSide: keyboard.hideSide,
             hideKeyHidden: keyboard.hideKeyHidden,
             closeFreq: keyboard.closeFreq,
+            noRepeatBackspace: keyboard.noRepeatBackspace,
             lettersVisible: keyboard.lettersVisible,
             candidateMoveCode: keyboard.candidateMoveCode(),
             candidateCursorSelecting: keyboard.candidateCursorSelecting,

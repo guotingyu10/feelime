@@ -246,6 +246,7 @@ class MockSettingsNative {
     setToastMs(...a) { this._rec('setToastMs', a); }
     setDeleteToast(...a) { this._rec('setDeleteToast', a); }
     setPickOnce(...a) { this._rec('setPickOnce', a); }
+    setNoRepeatBackspace(...a) { this._rec('setNoRepeatBackspace', a); }
     setHideSide(...a) { this._rec('setHideSide', a); }
     setHideKeyHidden(...a) { this._rec('setHideKeyHidden', a); }
     setCloseFreq(...a) { this._rec('setCloseFreq', a); }
@@ -3287,6 +3288,18 @@ test('appearance page reflects state and commits themeMode / keyOpacity with the
         .handler({ target: { checked: true } });
     equal(world.lastCall('setPickOnce').args, [true, world.token],
         'pick-once commit + token');
+
+    // 不连续输入退格键：默认开、回显、拨动即过桥。
+    const noRepeatToggle = world.$('noRepeatBackspace');
+    assert(noRepeatToggle, 'no-repeat-backspace switch exists');
+    world.push({ ...BASE_STATE });
+    equal(noRepeatToggle.checked, true, 'no-repeat-backspace defaults on');
+    world.push({ ...BASE_STATE, noRepeatBackspace: false });
+    equal(noRepeatToggle.checked, false, 'no-repeat-backspace follows state');
+    noRepeatToggle.listeners.find(l => l.type === 'change')
+        .handler({ target: { checked: true } });
+    equal(world.lastCall('setNoRepeatBackspace').args, [true, world.token],
+        'no-repeat-backspace commit + token');
 
     // 收起键位置：默认左、回显、切换即过桥。
     const hideSideSelect = world.$('hideSide');

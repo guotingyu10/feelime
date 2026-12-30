@@ -301,7 +301,7 @@ test('double-tap lock disabled falls back to plain toggling (#63)', () => {
 });
 
 test('backspace repeats while held (390ms then 75ms cadence)', () => {
-    const world = fresh();
+    const world = fresh({ noRepeatBackspace: false });
     const backspace = [...world.document.querySelectorAll('.kb-special')].find(
         el => el.dataset.role === 'backspace',
     );
@@ -314,6 +314,59 @@ test('backspace repeats while held (390ms then 75ms cadence)', () => {
     const before = count;
     world.clock.advance(500);
     equal(world.native.of('backspace').length, before, 'no repeats after release');
+});
+
+test('no-repeat-backspace mode (default on): one press deletes once, next press deletes again', () => {
+    const world = touchWorld();
+    const kb = world.context.testKeyboard;
+    const backspace = [...world.document.querySelectorAll('.kb-special')].find(
+        el => el.dataset.role === 'backspace',
+    );
+    assert(backspace, 'backspace key exists');
+    equal(kb.noRepeatBackspace, true, 'no-repeat-backspace defaults on');
+    equal(kb.directFaceOptions().repeatBackspace(), false,
+        'v2 direct layout disables backspace repeat through options');
+
+    world.touchDown(backspace);
+    world.clock.advance(400);
+    world.clock.advance(600);
+    equal(world.native.of('backspace').length, 0, 'holding never auto-repeats');
+    world.touchUp(backspace);
+    equal(world.native.of('backspace').length, 1, 'lift commits exactly one backspace');
+    world.clock.advance(600);
+    equal(world.native.of('backspace').length, 1, 'no late repeat after lift');
+
+    world.touchDown(backspace);
+    world.clock.advance(450);
+    world.touchUp(backspace);
+    equal(world.native.of('backspace').length, 2, 're-press deletes one more character');
+
+    // 关闭模式后长按连发恢复，v2 选项同步打开。
+    world.hello({ noRepeatBackspace: false });
+    equal(kb.noRepeatBackspace, false, 'hello can switch the mode off');
+    equal(kb.directFaceOptions().repeatBackspace(), true,
+        'v2 direct layout restores backspace repeat when mode is off');
+    world.touchDown(backspace);
+    world.clock.advance(400);
+    world.clock.advance(300);
+    world.touchUp(backspace);
+    assert(world.native.of('backspace').length >= 5,
+        `hold-to-repeat resumes (${world.native.of('backspace').length})`);
+});
+
+test('no-repeat-backspace mode covers symbol-bar backspace', () => {
+    const world = fresh();
+    world.tap([...world.document.querySelectorAll('.kb-special')].find(
+        el => el.textContent === '123',
+    ));
+    const bs = world.document.querySelector('#symCatBar [data-role="backspace"]');
+    assert(bs, 'symbol-bar backspace exists');
+    world.touchDown(bs);
+    world.clock.advance(500);
+    world.clock.advance(300);
+    equal(world.native.of('backspace').length, 0, 'symbol-bar hold never repeats');
+    world.touchUp(bs);
+    equal(world.native.of('backspace').length, 1, 'symbol-bar lift deletes once');
 });
 
 // ---------------------------------------------------------------- #34 delete gestures
@@ -475,7 +528,7 @@ test('delete gesture: composing keeps swipes engine-side', () => {
 });
 
 test('delete gesture: recognized swipe cancels the live repeat', () => {
-    const world = fresh();
+    const world = fresh({ noRepeatBackspace: false });
     const bs = bsKey(world);
     // 直证仲裁链路：mock 的 elementFromPoint 缺失会让 bindTouch 的
     // touchmove 顺手清掉计时器，单看 repeat 停不停不够强。
@@ -3948,7 +4001,7 @@ test('boxdraw tab: new category between 特殊 and 方向, commits literally', (
 });
 
 test('bar backspace (enter slot) deletes once and repeats while held', () => {
-    const world = fresh();
+    const world = fresh({ noRepeatBackspace: false });
     world.tap([...world.document.querySelectorAll('.kb-special')].find(
         el => el.textContent === '123',
     ));
@@ -10079,7 +10132,7 @@ test('complete and multiply abbreviated pinyin keep only the current spelling', 
 });
 
 test('hiding a pressed keyboard releases feedback, repeats and late touch input', () => {
-    const world = fresh();
+    const world = fresh({ noRepeatBackspace: false });
     const key = world.key('a');
     world.touchDown(key);
     assert(key.classList.contains('active-touch'), 'press is visible');

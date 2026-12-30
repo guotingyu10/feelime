@@ -879,7 +879,7 @@ var __name = (target, value) => __defProp(target, "name", { value, configurable:
     });
   }
   __name(translateStaticUi, "translateStaticUi");
-  const KEYBOARD_VERSION = "3.76.46";
+  const KEYBOARD_VERSION = "3.76.47";
   const CURSOR_HOLD_DELAY_MS = 350;
   const CURSOR_REPEAT_MS = 80;
   const isShortCode = /* @__PURE__ */ __name((text) => /^[0-9]{1,6}$/.test(text), "isShortCode");
@@ -2344,6 +2344,7 @@ var __name = (target, value) => __defProp(target, "name", { value, configurable:
       this.toastMs = 1600;
       this.deleteToast = false;
       this.pickOnce = true;
+      this.noRepeatBackspace = true;
       this.pickOncePending = false;
       this.pickOnceDiscarding = false;
       this.pickOnceSuppressAssoc = false;
@@ -4630,6 +4631,8 @@ var __name = (target, value) => __defProp(target, "name", { value, configurable:
         scrubSpeed: this.scrubSpeed,
         spaceHold: /* @__PURE__ */ __name(() => this.beginSpaceHold(), "spaceHold"),
         onPress: /* @__PURE__ */ __name(() => this.nativeKeyFeedback(), "onPress"),
+        // v2 直出键面共用退格连发口径：模式开启时不起 repeatTimer。
+        repeatBackspace: /* @__PURE__ */ __name(() => !this.noRepeatBackspace, "repeatBackspace"),
         imeSwitchLabels: /* @__PURE__ */ __name(() => ({ main: this.keyboardShort(this.currentKeyboardId()), alt: this.keyboardShort(this.quickSwitchTarget()) }), "imeSwitchLabels"),
         cursorGesture: /* @__PURE__ */ __name((key) => {
           const composition = this.composing;
@@ -5183,9 +5186,11 @@ var __name = (target, value) => __defProp(target, "name", { value, configurable:
             }
           }, this.holdMs);
         } else if (button.dataset.lp === "repeat") {
-          holdTimer = setTimeout(() => {
-            repeatTimer = setInterval(() => button.click(), 75);
-          }, this.holdMs + 40);
+          if (!(button.dataset.role === "backspace" && this.noRepeatBackspace)) {
+            holdTimer = setTimeout(() => {
+              repeatTimer = setInterval(() => button.click(), 75);
+            }, this.holdMs + 40);
+          }
         } else if (button.dataset.lp === "popup" && button.dataset.key) {
           holdTimer = setTimeout(() => {
             var _a2, _b, _c, _d;
@@ -13214,6 +13219,9 @@ var __name = (target, value) => __defProp(target, "name", { value, configurable:
       const toastMs = Number(payload.toastMs);
       if (toastMs >= 300 && toastMs <= 1e4) this.toastMs = toastMs;
       if (typeof payload.deleteToast === "boolean") this.deleteToast = payload.deleteToast;
+      if (typeof payload.noRepeatBackspace === "boolean") {
+        this.noRepeatBackspace = payload.noRepeatBackspace;
+      }
       if (typeof payload.pickOnce === "boolean") {
         this.pickOnce = payload.pickOnce;
         if (!this.pickOnce) {
@@ -14233,6 +14241,7 @@ var __name = (target, value) => __defProp(target, "name", { value, configurable:
       hideSide: keyboard.hideSide,
       hideKeyHidden: keyboard.hideKeyHidden,
       closeFreq: keyboard.closeFreq,
+      noRepeatBackspace: keyboard.noRepeatBackspace,
       lettersVisible: keyboard.lettersVisible,
       candidateMoveCode: keyboard.candidateMoveCode(),
       candidateCursorSelecting: keyboard.candidateCursorSelecting,
