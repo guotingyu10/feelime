@@ -879,7 +879,7 @@ var __name = (target, value) => __defProp(target, "name", { value, configurable:
     });
   }
   __name(translateStaticUi, "translateStaticUi");
-  const KEYBOARD_VERSION = "3.76.51";
+  const KEYBOARD_VERSION = "3.76.52";
   const CURSOR_HOLD_DELAY_MS = 350;
   const CURSOR_REPEAT_MS = 80;
   const isShortCode = /* @__PURE__ */ __name((text) => /^[0-9]{1,6}$/.test(text), "isShortCode");
@@ -2336,6 +2336,7 @@ var __name = (target, value) => __defProp(target, "name", { value, configurable:
       this.numberFirst = false;
       this.bottomCtrlKey = true;
       this.bottomCtrlDown = false;
+      this.bottomAltDown = false;
       this.inkPinyin = true;
       this.clipSuggestion = null;
       this.clipboardSuggestion = true;
@@ -2914,6 +2915,14 @@ var __name = (target, value) => __defProp(target, "name", { value, configurable:
       }
       return this.call(() => hwSeq && typeof Native.hwBackspace === "function" ? Native.hwBackspace(hwSeq, hwGen, this.token) : Native.backspace(this.token));
     }
+    /** 选中文字锁定时，长按退格键删除选中的内容一次（其他输入仍锁定）。
+     *  原生 deleteSelection 只删当前选区、不改写其他文本；旧宿主没有
+     *  该桥方法时无操作。 */
+    deleteSelectionOnce() {
+      if (!this.selectionLocked) return false;
+      this.nativeKeyFeedback(true);
+      return this.call(() => typeof Native.deleteSelection === "function" ? Native.deleteSelection(this.token) : false);
+    }
     isChineseMode() {
       return this.mode === "pinyin" || this.mode === "double-pinyin" || this.mode === "t9" || this.mode === "stroke";
     }
@@ -2927,10 +2936,12 @@ var __name = (target, value) => __defProp(target, "name", { value, configurable:
     }
     sendKey(key) {
       const bottomCtrlDown = !!(this.bottomCtrlKey && this.bottomCtrlDown);
-      const stickyArmed = bottomCtrlDown || this.sticky && Object.keys(this.sticky).some((name) => this.sticky[name]);
+      const bottomAltDown = !!this.bottomAltDown;
+      const stickyArmed = bottomCtrlDown || bottomAltDown || this.sticky && Object.keys(this.sticky).some((name) => this.sticky[name]);
       if (stickyArmed) {
-        const mods = (this.sticky ? Object.keys(this.sticky).filter((name) => this.sticky[name]) : []).filter((name) => !(bottomCtrlDown && name === "Ctrl"));
+        const mods = (this.sticky ? Object.keys(this.sticky).filter((name) => this.sticky[name]) : []).filter((name) => !(bottomCtrlDown && name === "Ctrl" || bottomAltDown && name === "Alt"));
         if (bottomCtrlDown) mods.push("Ctrl");
+        if (bottomAltDown) mods.push("Alt");
         const shiftMod = this.shift ? ["Shift"] : [];
         const fnLabel = this.sticky.Fn ? FN_KEYS[key] : null;
         if (fnLabel) {
@@ -3415,7 +3426,11 @@ var __name = (target, value) => __defProp(target, "name", { value, configurable:
             this.numberFirst ? "symbols" : "numpad"
           ));
         }
-        bottom.append(this.letterKey("."));
+        if (this.mode === "pinyin") {
+          bottom.append(this.bottomAltButton("kb-special kb-mod kb-bottom-alt"));
+        } else {
+          bottom.append(this.letterKey("."));
+        }
         const space = this.spaceKey();
         space.dataset.key = " ";
         bottom.append(space);
@@ -4811,6 +4826,33 @@ var __name = (target, value) => __defProp(target, "name", { value, configurable:
       this.bottomCtrlDown = down;
       this.renderCtrlSticky();
     }
+    /** 26 键类键盘底行的 Alt 键（原标点键位置）：只有 Alt 一个功能，
+     *  按住生效，松开失效；与 Ctrl 可同时按住（两指各按一个）。 */
+    bottomAltButton(classes) {
+      const button = this.specialKey(
+        "bottom-alt",
+        "Alt",
+        () => {
+        },
+        classes
+      );
+      this.bottomAltButtonEl = button;
+      const release = /* @__PURE__ */ __name(() => this.setBottomAltDown(false), "release");
+      button.addEventListener("touchstart", () => this.setBottomAltDown(true), { passive: true });
+      button.addEventListener("touchend", release, { passive: true });
+      button.addEventListener("touchcancel", release, { passive: true });
+      button.addEventListener("mousedown", () => this.setBottomAltDown(true));
+      button.addEventListener("mouseup", release);
+      button.addEventListener("mouseleave", release);
+      button.classList.toggle("active", !!this.bottomAltDown);
+      return button;
+    }
+    setBottomAltDown(down) {
+      down = !!down;
+      if (this.bottomAltDown === down) return;
+      this.bottomAltDown = down;
+      this.renderCtrlSticky();
+    }
     // ---- #H 硬件键盘：hwKey 串行队列 + revision 屏障（design
     // hardware-keyboard.md §4.1）。物理键由 native 全认领后 evaluate
     // 注入（window.Feelime.hwKey），全部走软键盘同一批 action。----
@@ -5226,7 +5268,13 @@ var __name = (target, value) => __defProp(target, "name", { value, configurable:
             }
           }, this.holdMs);
         } else if (button.dataset.lp === "repeat") {
-          if (button.dataset.role === "backspace" && this.noRepeatBackspace) {
+          if (this.selectionLocked && button.dataset.role === "backspace") {
+            holdTimer = setTimeout(() => {
+              if (this.swiping) return;
+              longFired = true;
+              this.deleteSelectionOnce();
+            }, this.holdMs);
+          } else if (button.dataset.role === "backspace" && this.noRepeatBackspace) {
             longFired = true;
             pressDeleteTimer = setTimeout(() => {
               pressDeleteTimer = 0;
@@ -5350,6 +5398,7 @@ var __name = (target, value) => __defProp(target, "name", { value, configurable:
         button.classList.remove("active-touch");
         if (button._cancelPress) button._cancelPress();
         if (button.dataset && button.dataset.role === "bottom-ctrl") this.setBottomCtrlDown(false);
+        if (button.dataset && button.dataset.role === "bottom-alt") this.setBottomAltDown(false);
         clearTimeout(button._comboTimer);
         if (this.bubbleButton === button) this.hideKeyBubble();
       }
@@ -5369,6 +5418,7 @@ var __name = (target, value) => __defProp(target, "name", { value, configurable:
     cancelTouches() {
       this.stopCursorHold();
       if (this.bottomCtrlDown) this.setBottomCtrlDown(false);
+      if (this.bottomAltDown) this.setBottomAltDown(false);
       if (this.directFace) this.directFace.cancel();
       this.traceTouch("cancel-all");
       if (this.directFace && typeof this.directFace.cancel === "function") {
@@ -7823,6 +7873,9 @@ var __name = (target, value) => __defProp(target, "name", { value, configurable:
       });
       document.querySelectorAll(".kb-bottom-ctrl").forEach((button) => {
         button.classList.toggle("active", !!this.bottomCtrlDown);
+      });
+      document.querySelectorAll(".kb-bottom-alt").forEach((button) => {
+        button.classList.toggle("active", !!this.bottomAltDown);
       });
       this.renderFnLabels();
     }
@@ -14323,6 +14376,7 @@ var __name = (target, value) => __defProp(target, "name", { value, configurable:
       noRepeatBackspace: keyboard.noRepeatBackspace,
       bottomCtrlKey: keyboard.bottomCtrlKey,
       bottomCtrlDown: keyboard.bottomCtrlDown,
+      bottomAltDown: keyboard.bottomAltDown,
       lettersVisible: keyboard.lettersVisible,
       candidateMoveCode: keyboard.candidateMoveCode(),
       candidateCursorSelecting: keyboard.candidateCursorSelecting,

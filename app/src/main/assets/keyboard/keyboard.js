@@ -537,7 +537,7 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
         });
     }
 
-    const KEYBOARD_VERSION = '3.76.51';
+    const KEYBOARD_VERSION = '3.76.52';
     // 光标工具按住连发：按下后先等初始延迟，再按固定节拍连续移动光标。
     const CURSOR_HOLD_DELAY_MS = 350;
     const CURSOR_REPEAT_MS = 80;
@@ -1965,6 +1965,7 @@ const TOOLBAR_DEFAULT = { left: ['ctrl', 'ime'], right: ['clipboard', 'favorites
             this.numberFirst = false;
             this.bottomCtrlKey = true;
             this.bottomCtrlDown = false;
+            this.bottomAltDown = false;
             this.inkPinyin = true;
             this.clipSuggestion = null;
             this.clipboardSuggestion = true;
@@ -2783,6 +2784,16 @@ const TOOLBAR_DEFAULT = { left: ['ctrl', 'ime'], right: ['clipboard', 'favorites
                 : Native.backspace(this.token));
         }
 
+        /** 选中文字锁定时，长按退格键删除选中的内容一次（其他输入仍锁定）。
+         *  原生 deleteSelection 只删当前选区、不改写其他文本；旧宿主没有
+         *  该桥方法时无操作。 */
+        deleteSelectionOnce() {
+            if (!this.selectionLocked) return false;
+            this.nativeKeyFeedback(true);
+            return this.call(() => typeof Native.deleteSelection === 'function'
+                ? Native.deleteSelection(this.token) : false);
+        }
+
         isChineseMode() {
             return this.mode === 'pinyin' || this.mode === 'double-pinyin' ||
                 this.mode === 't9' || this.mode === 'stroke';
@@ -2806,12 +2817,15 @@ const TOOLBAR_DEFAULT = { left: ['ctrl', 'ime'], right: ['clipboard', 'favorites
             // selection-lock return so Ctrl+C/Ctrl+A stay usable on a range
             // (native key-event gate allows only those two while locked).
             const bottomCtrlDown = !!(this.bottomCtrlKey && this.bottomCtrlDown);
-            const stickyArmed = bottomCtrlDown || (this.sticky &&
+            const bottomAltDown = !!this.bottomAltDown;
+            const stickyArmed = bottomCtrlDown || bottomAltDown || (this.sticky &&
                 Object.keys(this.sticky).some(name => this.sticky[name]));
             if (stickyArmed) {
                 const mods = (this.sticky ? Object.keys(this.sticky).filter(name => this.sticky[name]) : [])
-                    .filter(name => !(bottomCtrlDown && name === 'Ctrl'));
+                    .filter(name => !((bottomCtrlDown && name === 'Ctrl') ||
+                        (bottomAltDown && name === 'Alt')));
                 if (bottomCtrlDown) mods.push('Ctrl');
+                if (bottomAltDown) mods.push('Alt');
                 // The qwerty shift's armed state joins as the SHIFT meta
                 // bit (design §11): Ctrl sticky + shift + letter = Ctrl
                 // +Shift+C, Fn + shift = Shift+F-key. It is appended AFTER
@@ -3441,7 +3455,13 @@ const TOOLBAR_DEFAULT = { left: ['ctrl', 'ime'], right: ['clipboard', 'favorites
                     () => this.numberFirst ? this.showNumpad() : this.showSymbols(),
                     'kb-wide-2_1 kb-special', this.numberFirst ? 'symbols' : 'numpad'));
             }
-            bottom.append(this.letterKey('.'));
+            // 全拼底行原标点键（。/，）位置改为 Alt 键：与 Ctrl 同款按住
+            // 生效，可与 Ctrl 同时按住（Ctrl+Alt+字母），无长按等其他功能。
+            if (this.mode === 'pinyin') {
+                bottom.append(this.bottomAltButton('kb-special kb-mod kb-bottom-alt'));
+            } else {
+                bottom.append(this.letterKey('.'));
+            }
             // 26 键空格挂 data-key 借横滑光标 scrub 通道（手势层只认
             // .kb-key[data-key]，同 T9/手写空格）。值取 ' '：bubbleGlyph
             // 对空格本就免气泡（不会按下冒 "0"），垂直 flick 无字面语义
@@ -5037,6 +5057,30 @@ const TOOLBAR_DEFAULT = { left: ['ctrl', 'ime'], right: ['clipboard', 'favorites
             this.renderCtrlSticky();
         }
 
+        /** 26 键类键盘底行的 Alt 键（原标点键位置）：只有 Alt 一个功能，
+         *  按住生效，松开失效；与 Ctrl 可同时按住（两指各按一个）。 */
+        bottomAltButton(classes) {
+            const button = this.specialKey('bottom-alt', 'Alt', () => {},
+                classes);
+            this.bottomAltButtonEl = button;
+            const release = () => this.setBottomAltDown(false);
+            button.addEventListener('touchstart', () => this.setBottomAltDown(true), { passive: true });
+            button.addEventListener('touchend', release, { passive: true });
+            button.addEventListener('touchcancel', release, { passive: true });
+            button.addEventListener('mousedown', () => this.setBottomAltDown(true));
+            button.addEventListener('mouseup', release);
+            button.addEventListener('mouseleave', release);
+            button.classList.toggle('active', !!this.bottomAltDown);
+            return button;
+        }
+
+        setBottomAltDown(down) {
+            down = !!down;
+            if (this.bottomAltDown === down) return;
+            this.bottomAltDown = down;
+            this.renderCtrlSticky();
+        }
+
         // ---- #H 硬件键盘：hwKey 串行队列 + revision 屏障（design
         // hardware-keyboard.md §4.1）。物理键由 native 全认领后 evaluate
         // 注入（window.Feelime.hwKey），全部走软键盘同一批 action。----
@@ -5513,11 +5557,20 @@ const TOOLBAR_DEFAULT = { left: ['ctrl', 'ime'], right: ['clipboard', 'favorites
                         if (!this.swiping) { longFired = true; if (customHold) this.runDirectAction(customHold,{element:button}); }
                     }, this.holdMs);
                 } else if (button.dataset.lp === 'repeat') {
+                    // 选中文字锁定时退格键改为「长按删选中内容 1 次」：短按无效
+                    // （防误触），按住到长按阈值才删一次选定内容，不连发、
+                    // 不重复；仅在选中内容时退格才需要长按，未选中保持原速。
+                    if (this.selectionLocked && button.dataset.role === 'backspace') {
+                        holdTimer = setTimeout(() => {
+                            if (this.swiping) return;
+                            longFired = true;
+                            this.deleteSelectionOnce();
+                        }, this.holdMs);
                     // 不连续输入退格键（默认开）：按下即删一次、按住不连发、
                     // 抬手不补发，须再次按下才继续删。40ms 短延时只用来让
                     // 左滑删除手势先接管（touchmove 位移达到 10px 即撤销
                     // 本次按下删除），其余 repeat 键（回车/符号删除等）不变。
-                    if (button.dataset.role === 'backspace' && this.noRepeatBackspace) {
+                    } else if (button.dataset.role === 'backspace' && this.noRepeatBackspace) {
                         longFired = true;
                         pressDeleteTimer = setTimeout(() => {
                             pressDeleteTimer = 0;
@@ -5674,6 +5727,7 @@ const TOOLBAR_DEFAULT = { left: ['ctrl', 'ime'], right: ['clipboard', 'favorites
                 button.classList.remove('active-touch');
                 if (button._cancelPress) button._cancelPress();
                 if (button.dataset && button.dataset.role === 'bottom-ctrl') this.setBottomCtrlDown(false);
+                if (button.dataset && button.dataset.role === 'bottom-alt') this.setBottomAltDown(false);
                 clearTimeout(button._comboTimer);
                 if (this.bubbleButton === button) this.hideKeyBubble();
             }
@@ -5695,6 +5749,7 @@ const TOOLBAR_DEFAULT = { left: ['ctrl', 'ime'], right: ['clipboard', 'favorites
         cancelTouches() {
             this.stopCursorHold();
             if (this.bottomCtrlDown) this.setBottomCtrlDown(false);
+            if (this.bottomAltDown) this.setBottomAltDown(false);
             if (this.directFace) this.directFace.cancel();
             this.traceTouch('cancel-all');
             // v2 共用键面有自己的长按计时与触点表：收窗/失焦必须显式
@@ -8638,6 +8693,9 @@ const TOOLBAR_DEFAULT = { left: ['ctrl', 'ime'], right: ['clipboard', 'favorites
             });
             document.querySelectorAll('.kb-bottom-ctrl').forEach(button => {
                 button.classList.toggle('active', !!this.bottomCtrlDown);
+            });
+            document.querySelectorAll('.kb-bottom-alt').forEach(button => {
+                button.classList.toggle('active', !!this.bottomAltDown);
             });
             this.renderFnLabels();
         }
@@ -16622,6 +16680,7 @@ const TOOLBAR_DEFAULT = { left: ['ctrl', 'ime'], right: ['clipboard', 'favorites
             noRepeatBackspace: keyboard.noRepeatBackspace,
             bottomCtrlKey: keyboard.bottomCtrlKey,
             bottomCtrlDown: keyboard.bottomCtrlDown,
+            bottomAltDown: keyboard.bottomAltDown,
             lettersVisible: keyboard.lettersVisible,
             candidateMoveCode: keyboard.candidateMoveCode(),
             candidateCursorSelecting: keyboard.candidateCursorSelecting,

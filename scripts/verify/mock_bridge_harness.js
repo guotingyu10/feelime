@@ -905,6 +905,10 @@ class MockNative {
     backspace(token) {
         this._record('backspace', [token]);
     }
+    deleteSelection(token) {
+        this._record('deleteSelection', [token]);
+        return true;
+    }
     // #34 删除键手势四件套：只记录调用（native 侧恢复缓冲不进 mock）。
     backspaceGestureBegin(token) {
         this._record('backspaceGestureBegin', [token]);

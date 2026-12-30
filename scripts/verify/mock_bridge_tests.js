@@ -645,7 +645,7 @@ test('enter/hide/globe taps', () => {
 // ---------------------------------------------------------------- J voice
 
 test('punct-key flicks stay on the engine path (never full-width direct)', () => {
-    const world = fresh({ mode: 'pinyin' });
+    const world = fresh({ mode: 'double-pinyin' });
     const dot = world.key('.');
     world.touchDown(dot, 20, 20);
     world.move(dot, 20, -30);
@@ -668,8 +668,8 @@ test('composing punct uses the two-step flow (Android librime swallows mid-compo
     // qwerty \u6807\u70b9\u69fd\u7ec4\u5408\u4e2d\u4e24\u6b65\u6d41\uff08\u00a79.6\uff09\uff1aAndroid \u6784\u5efa\u7684 librime \u7ec4\u5408\u4e2d
     // \u6807\u70b9\u8def\u5f84\u541e\u952e\uff08ni+',' \u65e0\u58f0\u4e22\u5f03\uff0c\u771f\u673a\u5b9e\u9524\uff09\u3002\u952e\u76d8\u4fa7\u5148\u6309 id \u786e\u8ba4\u6c60\u5934\uff0c
     // \u56de\u58f0\u6536\u6389\u7ec4\u5408\u540e commitText \u76f4\u53d1\u5168\u89d2\u2014\u2014\u4e0e stroke 8 \u952e\u540c\u4e00\u673a\u5236\u3002
-    const world = fresh({ mode: 'pinyin' });
-    world.engineState({ mode: 'pinyin', revision: 1, composing: 'ni', rawInput: 'ni',
+    const world = fresh({ mode: 'double-pinyin' });
+    world.engineState({ mode: 'double-pinyin', revision: 1, composing: 'ni', rawInput: 'ni',
         candidates: [{ id: 'c1', text: '\u4f60' }, { id: 'c2', text: '\u62df' }], hasNextPage: false });
     world.tap(world.key('.'));
     equal(world.native.of('chooseCandidate').slice(-1)[0].args[1], 'c1',
@@ -677,13 +677,13 @@ test('composing punct uses the two-step flow (Android librime swallows mid-compo
     equal(world.native.of('key').filter(c => c.args[0] === ',').length, 0,
         'no ASCII comma enters the engine mid-composition');
     // \u56de\u58f0\u6536\u6389\u7ec4\u5408 \u2192 \u6302\u8d77\u7684\u5168\u89d2 \uff0c\u76f4\u53d1\u3002
-    world.engineState({ mode: 'pinyin', revision: 2, composing: '', rawInput: '',
+    world.engineState({ mode: 'double-pinyin', revision: 2, composing: '', rawInput: '',
         candidates: [], hasNextPage: false });
     const commits = world.native.of('commitText').map(c => c.args[0]);
     equal(commits[commits.length - 1], '\uff0c',
         'the full-width comma lands once the echo ends the composition');
     // \u4e0a\u6ed1\u53e5\u53f7\u540c\u4e00\u6761\u4e24\u6b65\u6d41\uff08\u5168\u89d2 \u3002\uff09\u3002
-    world.engineState({ mode: 'pinyin', revision: 3, composing: 'hao', rawInput: 'hao',
+    world.engineState({ mode: 'double-pinyin', revision: 3, composing: 'hao', rawInput: 'hao',
         candidates: [{ id: 'c3', text: '\u597d' }], hasNextPage: false });
     const dot = world.key('.');
     world.touchDown(dot, 20, 20);
@@ -694,7 +694,7 @@ test('composing punct uses the two-step flow (Android librime swallows mid-compo
         'composing dot flick confirms the head by id');
     equal(world.native.of('key').filter(c => c.args[0] === '.').length, 0,
         'no ASCII dot enters the engine mid-composition');
-    world.engineState({ mode: 'pinyin', revision: 4, composing: '', rawInput: '',
+    world.engineState({ mode: 'double-pinyin', revision: 4, composing: '', rawInput: '',
         candidates: [], hasNextPage: false });
     const commits2 = world.native.of('commitText').map(c => c.args[0]);
     equal(commits2[commits2.length - 1], '\u3002',
@@ -1905,16 +1905,19 @@ test(' Punct slot prints 。 as main, ，as the alt; taps send ascii .',  ()=> {
     equal(world.native.of('key').slice(-1)[0].args[0], ',', 'punct tap sends ascii comma');
 });
 
-test('chinese engines show uppercase glyphs and 。punct', () => {
+test('chinese engines show uppercase glyphs and pinyin bottom Alt slot', () => {
     const world = fresh();
     world.engineState({ phase: 'READY', revision: 2, mode: 'pinyin', composing: '', candidates: [] });
     equal(world.key('q').querySelector('.kb-main').textContent, 'Q', 'uppercase glyphs in pinyin');
-    equal(world.key('.').querySelector('.kb-main').textContent, '，', 'punct slot reads ，');
-    world.tap(world.key('.'));
-    // ASCII comma: the engine punctuator converts it to ，(verified path).
-    equal(world.native.of('key').slice(-1)[0].args[0], ',', 'punct sends ascii comma');
+    // 全拼底行标点槽已改为 Alt 键：不再有 '.' 标点键，Alt 显示在底行。
+    equal(world.key('.'), undefined, 'pinyin bottom punct key removed');
+    const alt = world.document.querySelector('.kb-bottom-alt');
+    assert(alt, 'pinyin bottom row renders Alt');
+    equal(alt.textContent, 'Alt', 'Alt label');
+    equal(world.native.of('key').filter(c => c.args[0] === ',').length, 0, 'no stray punct');
     world.engineState({ phase: 'READY', revision: 3, mode: 'direct', composing: '', candidates: [] });
     equal(world.key('q').querySelector('.kb-main').textContent, 'q', 'lowercase glyphs in direct');
+    assert(world.key('.'), 'direct english keeps punctuation key');
 });
 
 // ---------------------------------------------------------------- gestures
@@ -4809,6 +4812,11 @@ test('english word position is consistent across bar, space, expand append and p
         'prefix-affecting page rebuilds the grid nodes (full repaint path)');
     equal(bar()[0], 'are', 'candidate bar head is the english word');
     // 标点两步流确认池头（修复点：enginePunct 曾读原始池，逗号会上「阿热」）。
+    // 全拼底行标点槽已改为 Alt，切双拼（同一条标点两步流）验证。
+    world.hello({ mode: 'double-pinyin', englishPos: 1 });
+    world.engineState({ mode: 'double-pinyin', revision: 3, composing: 'ar', rawInput: 'ar',
+        candidates: [{ id: 'c1', text: '阿热' }, { id: 'e1', text: 'are' }],
+        hasNextPage: false });
     world.tap(world.key('.'));
     equal(world.native.of('chooseCandidate').slice(-1)[0].args[1], 'e1',
         'composing punct confirms the reordered head');
@@ -12435,10 +12443,12 @@ test('lang keys: table adopts on hello and covers alt hint + flick gestures', ()
         version: 1,
         rows: [[{ t: '✓', tap: '好的', note: '' }], [], []],
         langKeys: { pinyin: { q: { alt: '@', down: '[edit:copy]' },
+            l: { up: '₹' }, '.': { up: '' } },
+            dp: { q: { alt: '@', down: '[edit:copy]' },
             l: { up: '₹' }, '.': { up: '' } } },
     });
     world.hello();
-    world.engineState({ mode: 'pinyin' });
+    world.engineState({ mode: 'double-pinyin' });
     const adopted = JSON.parse(world.storage.get('feelime_custom_keys_v2'));
     equal(adopted.langKeys.pinyin.q.down, '[edit:copy]', 'langKeys survives the sync adoption');
     // 角标覆盖：q 键角标显示 @（默认是 1）。
@@ -14004,6 +14014,126 @@ test('bottom Ctrl key in split mode replaces the 123 half and has no long-press'
     assert(world.$('numPadLayer').hidden, 'split Ctrl long hold opens no numpad');
     world.touchUp(ctrl);
     assert(!ctrl.classList.contains('active'), 'split Ctrl clears on release');
+});
+
+test('pinyin bottom Alt key: hold-to-arm Alt, Ctrl+Alt simultaneous, no long-press action', () => {
+    const world = fresh({ mode: 'pinyin' });
+    const bottom = () => [...world.document.querySelectorAll('#qwertyLayer .kb-row')].pop();
+    const ctrl = bottom().querySelector('.kb-bottom-ctrl');
+    const alt = bottom().querySelector('.kb-bottom-alt');
+    assert(ctrl && alt, 'pinyin bottom row has Ctrl and Alt');
+    equal(alt.textContent, 'Alt', 'Alt label');
+    equal(alt.dataset.role, 'bottom-alt', 'stable bottom-alt role');
+    equal(alt.dataset.lp || '', '', 'Alt has no long-press action');
+    equal(bottom().querySelector('[data-key="."]'), null, 'bottom punct key removed in pinyin');
+
+    // 第二指点字母时 event.touches 带上已按住的手指，避免被当成全新手势取消。
+    const tapWith = (letter, held) => {
+        const letterTouch = { identifier: 202, clientX: 20, clientY: 20 };
+        world.dispatch(letter, 'touchstart', 20, 20,
+            { touches: [...held, letterTouch], changedTouches: [letterTouch] });
+        world.dispatch(letter, 'touchend', 20, 20,
+            { touches: [...held], changedTouches: [letterTouch] });
+    };
+    const addFinger = (el, touch, held) => {
+        world.dispatch(el, 'touchstart', 20, 20,
+            { touches: [...held, touch], changedTouches: [touch] });
+    };
+    const removeFinger = (el, touch, held) => {
+        world.dispatch(el, 'touchend', 20, 20,
+            { touches: [...held], changedTouches: [touch] });
+    };
+
+    // 按住 Alt：点亮，点字母发 Alt+字母，松手失效。
+    world.native.reset();
+    world.touchDown(alt);
+    assert(alt.classList.contains('active'), 'holding Alt lights it up');
+    tapWith(world.key('a'), [{ identifier: 201, clientX: 20, clientY: 20 }]);
+    let ev = world.native.of('keyEventPhysical');
+    equal(ev.length, 1, 'Alt+letter sent through physical combo');
+    equal(ev[0].args[0], 29, 'KEYCODE_A');
+    equal(ev[0].args[1], 0x2, 'META_ALT only');
+    equal(world.native.of('key').length, 0, 'letter not leaked to engine');
+    assert(alt.classList.contains('active'), 'Alt still lit while held');
+    world.touchUp(alt);
+    assert(!alt.classList.contains('active'), 'Alt clears on release');
+    const alt2 = bottom().querySelector('.kb-bottom-alt');
+
+    // 长按 Alt 超过阈值不弹任何面板，仍只作 Alt。
+    world.touchDown(alt2);
+    world.clock.advance(600);
+    assert(world.$('numPadLayer').hidden && world.$('symbolLayer').hidden, 'long hold opens nothing');
+    assert(alt2.classList.contains('active'), 'Alt stays armed while held');
+    world.touchUp(alt2);
+    assert(!alt2.classList.contains('active'), 'long hold release clears Alt');
+
+    // Ctrl 与 Alt 同时按住（两指各按一个）→ Ctrl+Alt+字母。
+    const ctrlKey = bottom().querySelector('.kb-bottom-ctrl');
+    const altKey = bottom().querySelector('.kb-bottom-alt');
+    const tCtrl = { identifier: 301, clientX: 20, clientY: 20 };
+    const tAlt = { identifier: 302, clientX: 20, clientY: 20 };
+    world.native.reset();
+    world.touchDown(ctrlKey);
+    addFinger(altKey, tAlt, [tCtrl]);
+    assert(ctrlKey.classList.contains('active'), 'Ctrl active while both held');
+    assert(altKey.classList.contains('active'), 'Alt active while both held');
+    world.native.reset();
+    tapWith(world.key('c'), [tCtrl, tAlt]);
+    ev = world.native.of('keyEventPhysical');
+    equal(ev.length, 1, 'Ctrl+Alt+letter sent');
+    equal(ev[0].args[0], 31, 'KEYCODE_C');
+    equal(ev[0].args[1], 0x1002, 'META_CTRL | META_ALT');
+    assert(ctrlKey.classList.contains('active') && altKey.classList.contains('active'),
+        'both modifiers stay lit while both fingers stay down');
+    // 松开 Alt 还按着 Ctrl：下一字母仅 Ctrl。
+    world.native.reset();
+    removeFinger(altKey, tAlt, [tCtrl]);
+    assert(!altKey.classList.contains('active'), 'releasing Alt clears only Alt');
+    assert(ctrlKey.classList.contains('active'), 'Ctrl still held');
+    tapWith(world.key('v'), [tCtrl]);
+    ev = world.native.of('keyEventPhysical');
+    equal(ev.length, 1, 'Ctrl+letter after Alt released');
+    equal(ev[0].args[0], 50, 'KEYCODE_V');
+    equal(ev[0].args[1], 0x1000, 'META_CTRL only');
+    world.touchUp(ctrlKey);
+    assert(!ctrlKey.classList.contains('active'), 'Ctrl clears on release');
+    world.native.reset();
+    world.tap(world.key('c'));
+    equal(world.native.of('keyEventPhysical').length, 0, 'no modifier combo after release');
+    equal(world.native.of('key').slice(-1)[0].args[0], 'c', 'plain letter passes through');
+});
+
+test('selection lock: backspace deletes selected text once on long press only', () => {
+    const world = fresh({ mode: 'pinyin' });
+    const bs = world.document.querySelector('#qwertyLayer [data-role="backspace"]');
+    assert(bs, 'backspace key present');
+    world.context.window.Feelime.onSelectionLock(true);
+    world.native.reset();
+    // 短按无效（选中保护）。
+    world.touchDown(bs);
+    world.clock.advance(100);
+    world.touchUp(bs);
+    equal(world.native.of('deleteSelection').length, 0, 'short tap deletes nothing while locked');
+    equal(world.native.of('backspace').length, 0, 'short tap never sends regular backspace');
+    // 按住到长按阈值：删选中内容 1 次，继续按住不连发，松手不补发。
+    world.touchDown(bs);
+    world.clock.advance(349);
+    equal(world.native.of('deleteSelection').length, 0, 'not yet at long-press threshold');
+    world.clock.advance(2);
+    equal(world.native.of('deleteSelection').length, 1, 'long press deletes selection once');
+    world.clock.advance(1000);
+    equal(world.native.of('deleteSelection').length, 1, 'holding does not repeat');
+    world.touchUp(bs);
+    equal(world.native.of('deleteSelection').length, 1, 'release adds no extra deletion');
+    equal(world.native.of('backspace').length, 0, 'regular backspace never fires while locked');
+    // 未选中时退格仍按下即删（不要求长按）。
+    world.context.window.Feelime.onSelectionLock(false);
+    world.native.reset();
+    world.touchDown(bs);
+    world.clock.advance(60);
+    world.touchUp(bs);
+    equal(world.native.of('backspace').length, 1, 'unlocked backspace deletes immediately');
+    equal(world.native.of('deleteSelection').length, 0, 'deleteSelection only used while locked');
 });
 
 console.log(`\n== mock-bridge suite: ${passed} passed, ${failed} failed` +

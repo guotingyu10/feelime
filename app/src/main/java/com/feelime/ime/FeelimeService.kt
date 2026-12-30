@@ -5005,6 +5005,22 @@ class FeelimeService : InputMethodService(), AsrEngine.Listener, InkEngineListen
         @JavascriptInterface
         fun backspace(token: String) = guardedInput(token, limited = true) { InputStats.recordKeystroke(applicationContext); coordinator.backspace() }
 
+        /** 选中文字锁定时唯一允许的删除入口：长按退格键删掉当前选中的内容
+         *  一次（键盘侧已要求长按，短按不调用）。其他改写编辑框的桥仍被
+         *  [guardedInput] 的选中锁定拦截；这里只在确有选区时用 commitText("")
+         *  替换选区，删完选区折叠后 onUpdateSelection 自动解锁。 */
+        @JavascriptInterface
+        fun deleteSelection(token: String) = guarded(token, limited = true) {
+            if (!isSelectionLocked()) return@guarded
+            val connection = currentInputConnection ?: return@guarded
+            if (!com.feelime.ime.engine.SelectionLock.hasSelection(hostSelectionStart, hostSelectionEnd)) {
+                return@guarded
+            }
+            coordinator.onUntrackedEditorMutation()
+            connection.commitText("", 1)
+            Diagnostics.log("selection", "deleteSelection")
+        }
+
         // ===== #34 删除键手势四件套（issue #34 v1）=====
         // 门闸取 limited=false：四个桥都由手指位移节律约束（一个手势
         // 至多几十次、随松手终止），与同形态的 moveCursor/commitText
