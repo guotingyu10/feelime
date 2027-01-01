@@ -185,5 +185,16 @@ if (!shiftWidthRule) {
 }
 pass('R8 cursor shift width', 'cursor Shift width driven by --cursor-shift-width (38px default)');
 
+// ---- R9: selection-locked grey-out must leave the backspace key ungreyed.
+// Selected-text long-press backspace deletes the selection once; greying it
+// out would falsely advertise it as unavailable.
+const lockedGrey = CSS.match(/body\.selection-locked\s+\.kb-key[^{]*\{[^}]*filter:\s*grayscale\(1\)/);
+if (!lockedGrey || !/body\.selection-locked\s+\.kb-key:not\(\[data-role="backspace"\]\)/.test(lockedGrey[0])) {
+    fail('R9 selection backspace',
+        'selection-locked grey-out must target .kb-key:not([data-role="backspace"]) — ' +
+        'backspace stays lit for long-press delete-selection');
+}
+pass('R9 selection backspace', 'backspace excluded from selection-locked grey-out');
+
 console.log(failures ? `\ncss_lint: ${failures} failure(s)` : '\ncss_lint: all rules pass');
 process.exit(failures ? 1 : 0);

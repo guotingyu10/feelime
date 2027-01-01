@@ -909,6 +909,13 @@ class MockNative {
         this._record('deleteSelection', [token]);
         return true;
     }
+    // 选中锁定态粘贴浮层：长按到松手才触发；仅记录调用。
+    pasteSelection(token) {
+        this._record('pasteSelection', [token]);
+    }
+    pastePreview(token) {
+        this._record('pastePreview', [token]);
+    }
     // #34 删除键手势四件套：只记录调用（native 侧恢复缓冲不进 mock）。
     backspaceGestureBegin(token) {
         this._record('backspaceGestureBegin', [token]);

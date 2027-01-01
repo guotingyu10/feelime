@@ -825,10 +825,11 @@ body[data-hide-side="right"] #hide { order: 0; }
 /* 隐藏键盘收回按钮开关（默认开）：JS 只切 hidden 属性，既有 #hide[hidden] 规则生效。 */
 
 /* 选中文字锁定：输入类按键置灰表示当前不可用，代替 toast 通知（toast 居中
- * 在候选条行，会盖住空态的光标方向键工具）。方向键/Shift 光标工具（.cursor-tool）
- * 与收起键（#hide）不在选择器内，保持可用；不设 pointer-events:none，保留长按
- * 模式菜单/编辑面板里的复制、全选等只读操作通路；输入类按键由 JS/原生门闸拒绝。 */
-body.selection-locked .kb-key,
+ * 在候选条行，会盖住空态的光标方向键工具）。退格键不置灰：选中态下长按退格
+ * 可删除选区一次；方向键/Shift 光标工具（.cursor-tool）与收起键（#hide）
+ * 不在选择器内，保持可用；不设 pointer-events:none，保留长按模式菜单/编辑
+ * 面板里的复制、全选等只读操作通路；输入类按键由 JS/原生门闸拒绝。 */
+body.selection-locked .kb-key:not([data-role="backspace"]),
 body.selection-locked .candidate,
 body.selection-locked .expand-candidate,
 body.selection-locked .emoji-key,
@@ -840,6 +841,55 @@ body.selection-locked #privatePaste {
 }
 body.selection-locked .kb-key:active,
 body.selection-locked .kb-key.active-touch { background: var(--key); }
+
+/* 选中锁定态的复制/粘贴浮层：压在置灰键区中部，容器 pointer-events:none
+ * 让四周按键（退格、候选条方向键）仍可正常按压；只有按钮与预览条接事件。 */
+#selectionActions {
+    position: absolute;
+    left: 0; right: 0; top: 0; bottom: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    pointer-events: none;
+    z-index: 20;
+}
+#selectionActions[hidden] { display: none; }
+.selection-actions-bar {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    max-width: calc(100% - 16px);
+    padding: 8px 10px;
+    border-radius: 14px;
+    background: var(--panel);
+    box-shadow: 0 6px 24px #0005;
+}
+.selection-actions-bar > button {
+    pointer-events: auto;
+    flex: 0 0 auto;
+    min-width: 64px;
+    height: 42px;
+    padding: 0 14px;
+    border: 0;
+    border-radius: 10px;
+    background: var(--key);
+    color: var(--text);
+    font-size: 15px;
+    font-weight: 600;
+}
+.selection-actions-bar > button:active,
+.selection-actions-bar > button.holding { background: var(--pressed); }
+.selection-actions-bar > button.armed { background: var(--accent-strong); color: var(--accent-ink); }
+#selectionPastePreview {
+    pointer-events: auto;
+    min-width: 0;
+    max-width: 44vw;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: 12.5px;
+    color: var(--muted);
+}
 
 #mic.listening { background: var(--mod-active-bg, #103a24); box-shadow: inset 0 0 0 1.5px var(--accent); color: var(--accent-text); animation: pulse 1.3s ease-in-out infinite; }
 #mic.loading { opacity: .55; color: var(--accent-text); }

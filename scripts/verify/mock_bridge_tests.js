@@ -14234,6 +14234,59 @@ test('selection lock: backspace deletes selected text once on long press only', 
     equal(world.native.of('deleteSelection').length, 0, 'deleteSelection only used while locked');
 });
 
+test('selection lock: copy/paste overlay previews clipboard, copies, and pastes only on long-press release', () => {
+    const world = fresh({ mode: 'pinyin' });
+    const F = world.context.window.Feelime;
+    const actions = world.$('selectionActions');
+    const copy = world.$('selectionCopy');
+    const paste = world.$('selectionPaste');
+    const preview = world.$('selectionPastePreview');
+    assert(actions && copy && paste && preview, 'selection action overlay elements exist');
+    assert(actions.hidden, 'overlay hidden while unlocked');
+    const sample = '新复制的内容 hello world 这里是超出三十二个字符的截断部分';
+    F.onPastePreview(sample);
+    F.onSelectionLock(true);
+    assert(!actions.hidden, 'overlay appears when selection locked');
+    equal(world.native.of('pastePreview').length, 1, 'lock requests native clipboard preview');
+    equal(preview.textContent, Array.from(sample).slice(0, 32).join(''),
+        'paste button shows truncated clipboard content beside it');
+
+    world.native.reset();
+    world.tap(copy);
+    equal(world.native.of('editorAction')[0].args[0], 'copy', 'copy button calls editorAction copy');
+    equal(world.native.of('pasteSelection').length, 0, 'copy never pastes');
+
+    // 短按粘贴无效（必须长按至松手）。
+    world.touchDown(paste);
+    world.clock.advance(200);
+    world.touchUp(paste);
+    equal(world.native.of('pasteSelection').length, 0, 'short press does not paste');
+    assert(!paste.classList.contains('armed'), 'short press never arms');
+
+    // 长按到阈值点亮，但松手前不粘贴；松手才执行 1 次粘贴。
+    world.touchDown(paste);
+    world.clock.advance(360);
+    assert(paste.classList.contains('armed'), 'long press arms paste button');
+    equal(world.native.of('pasteSelection').length, 0, 'holding alone does not paste');
+    world.touchUp(paste);
+    equal(world.native.of('pasteSelection').length, 1, 'release after long press pastes once');
+    assert(!paste.classList.contains('armed'), 'armed state cleared on release');
+
+    // 手指滑离取消，松手不粘贴。
+    world.touchDown(paste, 20, 20);
+    world.clock.advance(360);
+    world.move(paste, 60, 20);
+    assert(!paste.classList.contains('armed'), 'sliding away disarms paste');
+    world.touchUp(paste);
+    equal(world.native.of('pasteSelection').length, 1, 'cancelled hold does not paste');
+
+    F.onPastePreview('');
+    equal(preview.textContent, '剪贴板为空', 'empty clipboard placeholder beside paste');
+    F.onSelectionLock(false);
+    assert(actions.hidden, 'overlay hides on unlock');
+    equal(world.$('toast').classList.contains('open'), false, 'no toast notification used');
+});
+
 console.log(`\n== mock-bridge suite: ${passed} passed, ${failed} failed` +
     (skipped ? `, ${skipped} skipped (era-gated)` : '') +
     ` [keyboard ${KEYBOARD_VERSION}] ==`);

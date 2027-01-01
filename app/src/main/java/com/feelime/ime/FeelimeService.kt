@@ -2076,6 +2076,7 @@ class FeelimeService : InputMethodService(), AsrEngine.Listener, InkEngineListen
         Diagnostics.log("selection", "locked=$locked")
         if (pageReady) {
             evaluate("window.Feelime && window.Feelime.onSelectionLock && window.Feelime.onSelectionLock($locked)")
+            if (locked) pushPastePreview()
         }
     }
 
@@ -3681,6 +3682,29 @@ class FeelimeService : InputMethodService(), AsrEngine.Listener, InkEngineListen
         }
     }
 
+    /** 选中锁定态向键盘推送当前可粘贴文本预览（敏感编辑框给空串）。
+     *  预览只用于粘贴按钮旁边的展示，不把内容写入引擎或候选词库。 */
+    private fun pushPastePreview() {
+        if (!pageReady) return
+        val quoted = if (isSelectionLocked() && !isSensitiveEditor()) {
+            val cm = applicationContext.getSystemService(Context.CLIPBOARD_SERVICE)
+                as? android.content.ClipboardManager
+            val clip = cm?.let { runCatching { it.primaryClip }.getOrNull() }
+            val systemText = if (clip != null && clip.itemCount > 0) {
+                clip.getItemAt(0).text?.toString()
+                    ?.takeIf { it.isNotEmpty() && it.length <= InputExperiencePrefs.PASTE_CODE_POINTS &&
+                        !it.contains('\u0000') }
+            } else null
+            val text = systemText ?: clipboardStore.items().firstOrNull()?.text
+            if (text.isNullOrEmpty()) "\"\"" else {
+                val count = text.codePointCount(0, text.length)
+                val end = text.offsetByCodePoints(0, minOf(32, count))
+                JSONObject.quote(text.substring(0, end).replace('\n', ' '))
+            }
+        } else "\"\""
+        evaluate("window.Feelime && window.Feelime.onPastePreview && window.Feelime.onPastePreview($quoted)")
+    }
+
     private fun pushClipboardNotice(suggest: Boolean, refreshPanel: Boolean = false) {
         if (!pageReady) return
         if (!clipboardPreviewSupported) {
@@ -3708,6 +3732,7 @@ class FeelimeService : InputMethodService(), AsrEngine.Listener, InkEngineListen
         }
         if (payload.length() > 0)
             evaluate("window.Feelime && window.Feelime.onClipboard && window.Feelime.onClipboard($payload)")
+        if (isSelectionLocked()) pushPastePreview()
     }
 
     private fun pushClipboard(suggest: Boolean = false) {
@@ -3731,6 +3756,7 @@ class FeelimeService : InputMethodService(), AsrEngine.Listener, InkEngineListen
                 JSONObject().put("id", item.id).put("time", item.time).put("text", item.text))
         }
         evaluate("window.Feelime && window.Feelime.onClipboard && window.Feelime.onClipboard($payload)")
+        if (isSelectionLocked()) pushPastePreview()
     }
 
     private fun pushFavorites() {
@@ -4313,72 +4339,98 @@ class FeelimeService : InputMethodService(), AsrEngine.Listener, InkEngineListen
                     return@guarded
                 }
             }
-            onMain {
-                val connection = currentInputConnection ?: return@onMain
-                val generation = inputConnectionGeneration
-                val hwGeneration = hwInputGeneration
-                val actionGeneration = ++editorActionGeneration
-                val selectionSeq = hostSelectionSeq
-                val inputGeneration = coordinator.userInputGeneration
-                fun isCurrent(): Boolean =
-                    generation == inputConnectionGeneration && hwGeneration == hwInputGeneration &&
-                        actionGeneration == editorActionGeneration && connection === currentInputConnection &&
-                        isInputViewShown && !panelInputActive && !isSensitiveEditor() &&
-                        selectionSeq == hostSelectionSeq && inputGeneration == coordinator.userInputGeneration
-                EditorActionFallback.execute(
-                    action = mapped,
-                    isSensitiveEditor = isSensitiveEditor(),
-                    preferDirectClipboard = EditorActionFallback.prefersDirectClipboard(currentInputEditorInfo?.packageName),
-                    onEditorMutated = { coordinator.onUntrackedEditorMutation() },
-                    port = object : EditorActionFallback.Port {
-                        override fun performContextMenuAction(action: EditorActionFallback.Action): Boolean {
-                            val id = when (action) {
-                                EditorActionFallback.Action.SELECT_ALL -> android.R.id.selectAll
-                                EditorActionFallback.Action.CUT -> android.R.id.cut
-                                EditorActionFallback.Action.COPY -> android.R.id.copy
-                                EditorActionFallback.Action.PASTE -> android.R.id.paste
-                            }
-                            return runCatching { connection.performContextMenuAction(id) }
-                                .getOrDefault(false)
-                        }
+            executeEditorAction(mapped, token)
+        }
 
-                        override fun readClipboardText(): String? {
-                            val cm = applicationContext.getSystemService(Context.CLIPBOARD_SERVICE)
-                                as? android.content.ClipboardManager ?: return null
-                            val clip = runCatching { cm.primaryClip }.getOrNull() ?: return null
-                            if (clip.itemCount <= 0) return null
-                            return clip.getItemAt(0).text?.toString()
-                                ?.takeIf { isValidCommitPayload(it, InputExperiencePrefs.PASTE_CODE_POINTS) }
-                        }
-
-                        override fun writeClipboardText(text: String): Boolean {
-                            val cm = applicationContext.getSystemService(Context.CLIPBOARD_SERVICE)
-                                as? android.content.ClipboardManager ?: return false
-                            if (!isCurrent() || !isValidCommitPayload(text, InputExperiencePrefs.PASTE_CODE_POINTS)) return false
-                            return runCatching {
-                                cm.setPrimaryClip(android.content.ClipData.newPlainText("Feelime", text))
-                            }.isSuccess
-                        }
-
-                        override fun commitText(text: String) {
-                            if (!isCurrent()) return
-                            if (text.isEmpty()) {
-                                coordinator.onExternalEditorMutation()
-                                runCatching { connection.commitText("", 1) }
-                            } else {
-                                coordinator.pasteExternal(text, countStats = false)
-                            }
-                        }
-
-                        override fun readSelectedTextAsync(onResult: (String?) -> Unit) {
-                            cursorQueryExecutor.execute {
-                                val selected = readSelectedText(connection)
-                                onMain { if (isCurrent()) onResult(selected) }
-                            }
-                        }
-                    },
-                )
+        /** 选中文字锁定态的粘贴（键盘置灰区粘贴浮层长按至松手触发）：
+         *  仅在确有选区时放行，让宿主粘贴命令替换选区；其他改写编辑框的
+         *  桥仍被 [guardedInput] / [editorAction] 的选中锁定拦截。 */
+        @JavascriptInterface
+        fun pasteSelection(token: String) = guarded(token, limited = true) {
+            if (!isSelectionLocked() ||
+                !com.feelime.ime.engine.SelectionLock.hasSelection(hostSelectionStart, hostSelectionEnd) ||
+                !isInputViewShown || isSensitiveEditor() || panelInputActive
+            ) {
+                rejectedCalls += 1
+                return@guarded
             }
+            executeEditorAction(EditorActionFallback.Action.PASTE, token)
+            Diagnostics.log("selection", "pasteSelection")
+        }
+
+        /** 请求推送当前可粘贴内容的预览（选中锁定态粘贴按钮旁显示）。 */
+        @JavascriptInterface
+        fun pastePreview(token: String) = guarded(token, limited = false) {
+            pushPastePreview()
+        }
+
+        /** 宿主编辑动作执行器：editorAction 与 pasteSelection 共用，保持
+         *  MT 管理器等宿主兼容逻辑一致。 */
+        private fun executeEditorAction(mapped: EditorActionFallback.Action, token: String) {
+            val connection = currentInputConnection ?: return
+            val generation = inputConnectionGeneration
+            val hwGeneration = hwInputGeneration
+            val actionGeneration = ++editorActionGeneration
+            val selectionSeq = hostSelectionSeq
+            val inputGeneration = coordinator.userInputGeneration
+            fun isCurrent(): Boolean =
+                generation == inputConnectionGeneration && hwGeneration == hwInputGeneration &&
+                    actionGeneration == editorActionGeneration && connection === currentInputConnection &&
+                    isInputViewShown && !panelInputActive && !isSensitiveEditor() &&
+                    selectionSeq == hostSelectionSeq && inputGeneration == coordinator.userInputGeneration
+            EditorActionFallback.execute(
+                action = mapped,
+                isSensitiveEditor = isSensitiveEditor(),
+                preferDirectClipboard = EditorActionFallback.prefersDirectClipboard(currentInputEditorInfo?.packageName),
+                onEditorMutated = { coordinator.onUntrackedEditorMutation() },
+                port = object : EditorActionFallback.Port {
+                    override fun performContextMenuAction(action: EditorActionFallback.Action): Boolean {
+                        val id = when (action) {
+                            EditorActionFallback.Action.SELECT_ALL -> android.R.id.selectAll
+                            EditorActionFallback.Action.CUT -> android.R.id.cut
+                            EditorActionFallback.Action.COPY -> android.R.id.copy
+                            EditorActionFallback.Action.PASTE -> android.R.id.paste
+                        }
+                        return runCatching { connection.performContextMenuAction(id) }
+                            .getOrDefault(false)
+                    }
+
+                    override fun readClipboardText(): String? {
+                        val cm = applicationContext.getSystemService(Context.CLIPBOARD_SERVICE)
+                            as? android.content.ClipboardManager ?: return null
+                        val clip = runCatching { cm.primaryClip }.getOrNull() ?: return null
+                        if (clip.itemCount <= 0) return null
+                        return clip.getItemAt(0).text?.toString()
+                            ?.takeIf { isValidCommitPayload(it, InputExperiencePrefs.PASTE_CODE_POINTS) }
+                    }
+
+                    override fun writeClipboardText(text: String): Boolean {
+                        val cm = applicationContext.getSystemService(Context.CLIPBOARD_SERVICE)
+                            as? android.content.ClipboardManager ?: return false
+                        if (!isCurrent() || !isValidCommitPayload(text, InputExperiencePrefs.PASTE_CODE_POINTS)) return false
+                        return runCatching {
+                            cm.setPrimaryClip(android.content.ClipData.newPlainText("Feelime", text))
+                        }.isSuccess
+                    }
+
+                    override fun commitText(text: String) {
+                        if (!isCurrent()) return
+                        if (text.isEmpty()) {
+                            coordinator.onExternalEditorMutation()
+                            runCatching { connection.commitText("", 1) }
+                        } else {
+                            coordinator.pasteExternal(text, countStats = false)
+                        }
+                    }
+
+                    override fun readSelectedTextAsync(onResult: (String?) -> Unit) {
+                        cursorQueryExecutor.execute {
+                            val selected = readSelectedText(connection)
+                            onMain { if (isCurrent()) onResult(selected) }
+                        }
+                    }
+                },
+            )
         }
 
         /** #34 上滑全选删（独立通道）：先作废词撤销再全选再发一个 DEL。

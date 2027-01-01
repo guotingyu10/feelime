@@ -366,6 +366,7 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
         "全选": "Select all",
         "粘贴": "Paste",
         "复制": "Copy",
+        "剪贴板为空": "Clipboard empty",
         "剪切": "Cut",
         // #39-10 编辑工具条。选择 = 点亮后方向键带 SHIFT 连续扩选
         // （搜狗「开始选择」的 Android 等价物）。
@@ -537,7 +538,7 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
         });
     }
 
-    const KEYBOARD_VERSION = '3.76.57';
+    const KEYBOARD_VERSION = '3.76.58';
     // 光标工具按住连发：按下后先等初始延迟，再按固定节拍连续移动光标。
     const CURSOR_HOLD_DELAY_MS = 350;
     const CURSOR_REPEAT_MS = 80;
@@ -1971,6 +1972,9 @@ const TOOLBAR_DEFAULT = { left: ['ctrl', 'ime'], right: ['clipboard', 'favorites
             // 「按键=符号」，符号可为任意单个/多个字符；空=用默认表。
             this.pinyinPunctuationRaw = '';
             this.pinyinPunctuation = {};
+            // 选中锁定态复制/粘贴浮层的剪贴板预览（原生 onPastePreview 推送）。
+            this.pastePreviewText = '';
+            this._stopSelectionPasteHold = null;
             this.inkPinyin = true;
             this.clipSuggestion = null;
             this.clipboardSuggestion = true;
@@ -2428,6 +2432,17 @@ const TOOLBAR_DEFAULT = { left: ['ctrl', 'ime'], right: ['clipboard', 'favorites
                 this.call(() => Native.pastePrivateClip(String(this.numericViewId), this.token));
                 this.closePanel();
             });
+            // 选中文字锁定态的复制/粘贴浮层（压在置灰键区上）：
+            // 复制走既有 editorAction('copy')（选中态放行）；粘贴必须长按到
+            // 松手才走 pasteSelection 替换选区，短按不粘贴、不弹通知。
+            const selectionCopy = document.getElementById('selectionCopy');
+            if (selectionCopy) selectionCopy.addEventListener('click', () => {
+                if (!this.selectionLocked) return;
+                this.nativeKeyFeedback(true);
+                this.call(() => Native.editorAction('copy', this.token));
+            });
+            const selectionPaste = document.getElementById('selectionPaste');
+            if (selectionPaste) this.bindSelectionPaste(selectionPaste);
             const clipBtn = document.getElementById('clipboardButton');
             if (clipBtn) clipBtn.addEventListener('click', () => this.openPanel('clipboard'));
             const favBtn = document.getElementById('favoritesButton');
@@ -5765,6 +5780,7 @@ const TOOLBAR_DEFAULT = { left: ['ctrl', 'ime'], right: ['clipboard', 'favorites
 
         cancelTouches() {
             this.stopCursorHold();
+            this.stopSelectionPasteHold();
             if (this.bottomCtrlDown) this.setBottomCtrlDown(false);
             if (this.bottomAltDown) this.setBottomAltDown(false);
             if (this.directFace) this.directFace.cancel();
@@ -16475,16 +16491,99 @@ const TOOLBAR_DEFAULT = { left: ['ctrl', 'ime'], right: ['clipboard', 'favorites
             return !!this.selectionLocked;
         }
 
+        /** 粘贴浮层：长按到阈值点亮（armed），松手才执行 pasteSelection；
+         *  短按、移动取消、失焦/解锁都不粘贴。 */
+        bindSelectionPaste(button) {
+            let timer = 0;
+            let armed = false;
+            let origin = null;
+            const clear = () => {
+                if (timer) clearTimeout(timer);
+                timer = 0;
+                armed = false;
+                origin = null;
+                button.classList.remove('holding', 'armed');
+                if (this._stopSelectionPasteHold === clear) this._stopSelectionPasteHold = null;
+            };
+            this._stopSelectionPasteHold = clear;
+            const begin = (x, y) => {
+                clear();
+                if (!this.selectionLocked) return;
+                this._stopSelectionPasteHold = clear;
+                origin = { x, y };
+                button.classList.add('holding');
+                timer = setTimeout(() => {
+                    timer = 0;
+                    armed = true;
+                    button.classList.add('armed');
+                }, this.holdMs);
+            };
+            const release = (commit) => {
+                const doPaste = armed && this.selectionLocked;
+                clear();
+                if (commit && doPaste) {
+                    this.nativeKeyFeedback(true);
+                    this.call(() => Native.pasteSelection(this.token));
+                }
+            };
+            button.addEventListener('touchstart', event => {
+                event.preventDefault();
+                const touch = event.changedTouches[0];
+                begin(touch.clientX, touch.clientY);
+            }, { passive: false });
+            button.addEventListener('touchmove', event => {
+                if (!origin) return;
+                const touch = event.changedTouches[0];
+                if (Math.hypot(touch.clientX - origin.x, touch.clientY - origin.y) >= 10) clear();
+            }, { passive: true });
+            button.addEventListener('touchend', event => {
+                event.preventDefault();
+                release(true);
+            }, { passive: false });
+            button.addEventListener('touchcancel', () => release(false), { passive: true });
+            button.addEventListener('mousedown', event => {
+                event.preventDefault();
+                begin(event.clientX, event.clientY);
+            });
+            button.addEventListener('mouseup', () => release(true));
+            button.addEventListener('mouseleave', () => release(false));
+            button.addEventListener('click', event => event.preventDefault());
+        }
+
+        stopSelectionPasteHold() {
+            if (this._stopSelectionPasteHold) this._stopSelectionPasteHold();
+        }
+
+        /** 原生推送当前可粘贴的剪贴板文本预览（敏感编辑框为空串）。 */
+        onPastePreview(preview) {
+            this.pastePreviewText = typeof preview === 'string' ? preview : '';
+            this.renderSelectionPastePreview();
+        }
+
+        renderSelectionPastePreview() {
+            const el = document.getElementById('selectionPastePreview');
+            if (!el) return;
+            const text = [...this.pastePreviewText].slice(0, 32).join('').replace(/\s+/g, ' ').trim();
+            el.textContent = text || t('剪贴板为空');
+            el.title = text;
+        }
+
         onSelectionLock(locked) {
             const next = !!locked;
             if (next === this.selectionLocked) return;
             this.selectionLocked = next;
             document.body.classList.toggle('selection-locked', next);
+            const actions = document.getElementById('selectionActions');
+            if (actions) actions.hidden = !next;
             if (next) {
                 // 选区出现时原生会清组合缓冲；本端在途选词的乐观门闩一并复位。
                 this.pickOncePending = false;
                 this.pickOnceDiscarding = false;
                 this.pickOnceSuppressAssoc = false;
+                this.renderSelectionPastePreview();
+                this.call(() => Native.pastePreview(this.token));
+            } else {
+                this.stopSelectionPasteHold();
             }
         }
 
@@ -16526,6 +16625,8 @@ const TOOLBAR_DEFAULT = { left: ['ctrl', 'ime'], right: ['clipboard', 'favorites
         requestState: () => {},
         commitText: text => console.log('commitText', text),
         getClipboard: () => {},
+        pasteSelection: () => {},
+        pastePreview: () => {},
         removeClipboard: id => console.log('removeClipboard', id),
         clearClipboard: () => {},
         getFavorites: () => {},
@@ -16654,6 +16755,7 @@ const TOOLBAR_DEFAULT = { left: ['ctrl', 'ime'], right: ['clipboard', 'favorites
         onEditorInfo: payload => keyboard.onEditorInfo(payload),
         // 选中文字保护：native 选区非折叠/折叠切换（输入锁定开关）。
         onSelectionLock: locked => keyboard.onSelectionLock(locked),
+        onPastePreview: preview => keyboard.onPastePreview(preview),
         cancelTouches: () => keyboard.cancelTouches(),
         // #H 硬件键盘：native 全认领后的注入入口（design §1/§4.1）。
         hwKey: (kind, value, gen) => keyboard.hwEnqueue(kind, value, gen),
@@ -16774,6 +16876,7 @@ const TOOLBAR_DEFAULT = { left: ['ctrl', 'ime'], right: ['clipboard', 'favorites
             candidateCursorSelecting: keyboard.candidateCursorSelecting,
             cursorShiftWidth: keyboard.cursorShiftWidth,
             selectionLocked: keyboard.selectionLocked,
+            pastePreview: keyboard.pastePreviewText,
             cursorTools: document.querySelectorAll('#candidates [data-cursor-key]').length,
             // #45 万象 / 键功能引导开关。
             wxSlashOn: keyboard.wxSlashOn,

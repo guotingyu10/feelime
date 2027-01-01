@@ -394,6 +394,16 @@
         </div>
     </section>
 
+    <!-- 选中文字锁定态的复制/粘贴浮层（压在置灰键区之上）：粘贴需长按
+         到松手才执行，旁边显示当前剪贴板内容预览；不弹通知。 -->
+    <div id="selectionActions" hidden>
+        <div class="selection-actions-bar">
+            <button id="selectionCopy" type="button" data-i18n="复制">复制</button>
+            <button id="selectionPaste" type="button" data-i18n="粘贴">粘贴</button>
+            <span id="selectionPastePreview" aria-live="polite"></span>
+        </div>
+    </div>
+
     <section id="panelLayer" hidden>
         <div id="panelHead" class="panel-head">
             <div class="panel-tabs" role="tablist">
