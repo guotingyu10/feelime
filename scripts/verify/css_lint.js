@@ -196,5 +196,13 @@ if (!lockedGrey || !/body\.selection-locked\s+\.kb-key:not\(\[data-role="backspa
 }
 pass('R9 selection backspace', 'backspace excluded from selection-locked grey-out');
 
+// ---- R10: selection overlay must be able to shrink away from the backspace key.
+if (!/#selectionActions\s*\{[^}]*right:\s*var\(--selection-actions-right\s*,\s*0px\)/.test(CSS)) {
+    fail('R10 selection overlay backspace avoidance',
+        '#selectionActions must use right: var(--selection-actions-right, 0px) so ' +
+        'layoutSelectionActions() can keep the overlay clear of the backspace key');
+}
+pass('R10 selection overlay backspace avoidance', 'overlay container supports dynamic right inset');
+
 console.log(failures ? `\ncss_lint: ${failures} failure(s)` : '\ncss_lint: all rules pass');
 process.exit(failures ? 1 : 0);

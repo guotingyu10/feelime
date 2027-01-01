@@ -14287,6 +14287,30 @@ test('selection lock: copy/paste overlay previews clipboard, copies, and pastes 
     equal(world.$('toast').classList.contains('open'), false, 'no toast notification used');
 });
 
+test('selection lock: copy/paste overlay shrinks away from the backspace key', () => {
+    const world = fresh({ mode: 'pinyin' });
+    const F = world.context.window.Feelime;
+    const actions = world.$('selectionActions');
+    const bar = actions.querySelector('.selection-actions-bar');
+    const bs = world.document.querySelector('.kb-key[data-role="backspace"]');
+    assert(actions && bar && bs, 'overlay, bar and backspace exist');
+    const rect = (x, y, w, h) => ({ left: x, top: y, right: x + w, bottom: y + h, width: w, height: h, x, y });
+    actions.getBoundingClientRect = () => rect(0, 200, 320, 349);
+    bar.getBoundingClientRect = () => rect(8, 346, 304, 58);
+    bs.getBoundingClientRect = () => rect(274, 386, 42, 53);
+    F.onSelectionLock(true);
+    const inset = parseFloat(actions.style.getPropertyValue('--selection-actions-right'));
+    equal(inset, 54, 'overlay shrinks 8px before backspace left edge');
+    assert(320 - inset <= 274 - 8, 'shrunken overlay no longer overlaps backspace');
+    // 短预览时浮层边缘贴近退格键（仅差 1px）也应提前避让，留出间隙。
+    bar.getBoundingClientRect = () => rect(47, 346, 226, 58);
+    F.onPastePreview('剪贴板为空');
+    equal(parseFloat(actions.style.getPropertyValue('--selection-actions-right')), 54,
+        'near-touching short overlay also keeps gap before backspace');
+    F.onSelectionLock(false);
+    equal(actions.style.getPropertyValue('--selection-actions-right'), '0px', 'inset resets on unlock');
+});
+
 console.log(`\n== mock-bridge suite: ${passed} passed, ${failed} failed` +
     (skipped ? `, ${skipped} skipped (era-gated)` : '') +
     ` [keyboard ${KEYBOARD_VERSION}] ==`);

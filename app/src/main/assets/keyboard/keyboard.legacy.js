@@ -880,7 +880,7 @@ var __name = (target, value) => __defProp(target, "name", { value, configurable:
     });
   }
   __name(translateStaticUi, "translateStaticUi");
-  const KEYBOARD_VERSION = "3.76.58";
+  const KEYBOARD_VERSION = "3.76.60";
   const CURSOR_HOLD_DELAY_MS = 350;
   const CURSOR_REPEAT_MS = 80;
   const isShortCode = /* @__PURE__ */ __name((text) => /^[0-9]{1,6}$/.test(text), "isShortCode");
@@ -2815,6 +2815,7 @@ var __name = (target, value) => __defProp(target, "name", { value, configurable:
           this.onFloatingResize();
           this.applyHeight();
           if ((this.oneHand || 0) !== 0) this.applyOneHand();
+          if (this.selectionLocked) this.layoutSelectionActions();
           document.querySelectorAll(".sym-custom-row").forEach((strip) => this.fitCustomRow(strip));
         });
       }
@@ -6947,6 +6948,7 @@ var __name = (target, value) => __defProp(target, "name", { value, configurable:
       if (qwerty && !qwerty.hidden) {
         this.renderLetters(this.letterLayoutName());
       }
+      if (this.selectionLocked) this.layoutSelectionActions();
     }
     /** 语言键盘定制段（当前输入法的布局）：读 localStorage 镜像，
      *  坏数据/未设置 = null（所有查表点自然走默认行为）。双拼不分
@@ -14241,6 +14243,33 @@ var __name = (target, value) => __defProp(target, "name", { value, configurable:
       const text = [...this.pastePreviewText].slice(0, 32).join("").replace(/\s+/g, " ").trim();
       el.textContent = text || t("\u526A\u8D34\u677F\u4E3A\u7A7A");
       el.title = text;
+      this.layoutSelectionActions();
+    }
+    /** 按退格键实际位置收紧浮层容器，避免复制/粘贴条压住退格键。 */
+    layoutSelectionActions() {
+      const actions = document.getElementById("selectionActions");
+      if (!actions) return;
+      actions.style.setProperty("--selection-actions-left", "0px");
+      actions.style.setProperty("--selection-actions-right", "0px");
+      if (actions.hidden) return;
+      const bar = actions.querySelector(".selection-actions-bar");
+      const bs = document.querySelector('.kb-key[data-role="backspace"]');
+      if (!bar || !bs) return;
+      const a = actions.getBoundingClientRect();
+      const b = bar.getBoundingClientRect();
+      const k = bs.getBoundingClientRect();
+      if (!k.width || !k.height || !b.width || !b.height) return;
+      const gap = 8;
+      const backspaceOnRight = k.left + k.width / 2 >= a.left + a.width / 2;
+      const closeHorizontally = backspaceOnRight ? b.right > k.left - gap : b.left < k.right + gap;
+      if (!(b.top < k.bottom && b.bottom > k.top && closeHorizontally)) return;
+      if (backspaceOnRight) {
+        const inset = Math.max(0, Math.round(a.right - k.left + gap));
+        actions.style.setProperty("--selection-actions-right", inset + "px");
+      } else {
+        const inset = Math.max(0, Math.round(k.right - a.left + gap));
+        actions.style.setProperty("--selection-actions-left", inset + "px");
+      }
     }
     onSelectionLock(locked) {
       const next = !!locked;
@@ -14257,6 +14286,7 @@ var __name = (target, value) => __defProp(target, "name", { value, configurable:
         this.call(() => Native.pastePreview(this.token));
       } else {
         this.stopSelectionPasteHold();
+        this.layoutSelectionActions();
       }
     }
     showToast(message) {

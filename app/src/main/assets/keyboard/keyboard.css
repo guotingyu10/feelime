@@ -843,10 +843,14 @@ body.selection-locked .kb-key:active,
 body.selection-locked .kb-key.active-touch { background: var(--key); }
 
 /* 选中锁定态的复制/粘贴浮层：压在置灰键区中部，容器 pointer-events:none
- * 让四周按键（退格、候选条方向键）仍可正常按压；只有按钮与预览条接事件。 */
+ * 让四周按键（退格、候选条方向键）仍可正常按压；只有按钮与预览条接事件。
+ * 容器左右边界由 layoutSelectionActions() 按退格键实际位置收紧，保证浮层
+ * 不会遮挡退格键（不同布局/单手/横屏下退格键位置不同）。 */
 #selectionActions {
     position: absolute;
-    left: 0; right: 0; top: 0; bottom: 0;
+    left: var(--selection-actions-left, 0px);
+    right: var(--selection-actions-right, 0px);
+    top: 0; bottom: 0;
     display: flex;
     align-items: center;
     justify-content: center;
