@@ -538,7 +538,7 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
         });
     }
 
-    const KEYBOARD_VERSION = '3.76.60';
+    const KEYBOARD_VERSION = '3.76.61';
     // 光标工具按住连发：按下后先等初始延迟，再按固定节拍连续移动光标。
     const CURSOR_HOLD_DELAY_MS = 350;
     const CURSOR_REPEAT_MS = 80;
@@ -2629,7 +2629,6 @@ const TOOLBAR_DEFAULT = { left: ['ctrl', 'ime'], right: ['clipboard', 'favorites
                     this.applyHeight();
                     // 单手让位是屏宽百分比：旋转后重算。
                     if ((this.oneHand || 0) !== 0) this.applyOneHand();
-                    if (this.selectionLocked) this.layoutSelectionActions();
                     // 自定义行缩放随视口宽度变（2026-10-04）：旋转/让位
                     // 后行宽变了要重拟合（幂等；非 custom 态查不到行，空转）。
                     document.querySelectorAll('.sym-custom-row')
@@ -5525,6 +5524,7 @@ const TOOLBAR_DEFAULT = { left: ['ctrl', 'ime'], right: ['clipboard', 'favorites
                 clearInterval(repeatTimer);
                 clearTimeout(pressDeleteTimer);
                 holdTimer = repeatTimer = pressDeleteTimer = 0;
+                this.stopHoldRing(button);
             };
             // Review: the flick layer cancels pending repeats when
             // a swipe takes over the gesture (the finger may stay on the key).
@@ -5586,6 +5586,7 @@ const TOOLBAR_DEFAULT = { left: ['ctrl', 'ime'], right: ['clipboard', 'favorites
                     // （防误触），按住到长按阈值才删一次选定内容，不连发、
                     // 不重复；仅在选中内容时退格才需要长按，未选中保持原速。
                     if (this.selectionLocked && button.dataset.role === 'backspace') {
+                        this.startHoldRing(button, this.holdMs);
                         holdTimer = setTimeout(() => {
                             if (this.swiping) return;
                             longFired = true;
@@ -7657,7 +7658,6 @@ const TOOLBAR_DEFAULT = { left: ['ctrl', 'ime'], right: ['clipboard', 'favorites
             if (qwerty && !qwerty.hidden) {
                 this.renderLetters(this.letterLayoutName());
             }
-            if (this.selectionLocked) this.layoutSelectionActions();
         }
 
         /** 语言键盘定制段（当前输入法的布局）：读 localStorage 镜像，
@@ -16505,6 +16505,7 @@ const TOOLBAR_DEFAULT = { left: ['ctrl', 'ime'], right: ['clipboard', 'favorites
                 armed = false;
                 origin = null;
                 button.classList.remove('holding', 'armed');
+                this.stopHoldRing(button);
                 if (this._stopSelectionPasteHold === clear) this._stopSelectionPasteHold = null;
             };
             this._stopSelectionPasteHold = clear;
@@ -16514,6 +16515,7 @@ const TOOLBAR_DEFAULT = { left: ['ctrl', 'ime'], right: ['clipboard', 'favorites
                 this._stopSelectionPasteHold = clear;
                 origin = { x, y };
                 button.classList.add('holding');
+                this.startHoldRing(button, this.holdMs);
                 timer = setTimeout(() => {
                     timer = 0;
                     armed = true;
@@ -16562,41 +16564,44 @@ const TOOLBAR_DEFAULT = { left: ['ctrl', 'ime'], right: ['clipboard', 'favorites
             this.renderSelectionPastePreview();
         }
 
+        /** 长按环形计时：退格（选中态长按删选区）与粘贴（长按松手粘贴）共用。 */
+        ensureHoldRing(button) {
+            if (!button || button.querySelector('.hold-ring')) return;
+            const ns = 'http://www.w3.org/2000/svg';
+            const svg = document.createElementNS(ns, 'svg');
+            svg.setAttribute('class', 'hold-ring');
+            svg.setAttribute('viewBox', '0 0 44 44');
+            svg.setAttribute('aria-hidden', 'true');
+            for (const cls of ['hold-ring-track', 'hold-ring-progress']) {
+                const circle = document.createElementNS(ns, 'circle');
+                circle.setAttribute('class', cls);
+                circle.setAttribute('cx', '22');
+                circle.setAttribute('cy', '22');
+                circle.setAttribute('r', '20');
+                svg.appendChild(circle);
+            }
+            button.appendChild(svg);
+        }
+
+        startHoldRing(button, ms) {
+            if (!button) return;
+            this.ensureHoldRing(button);
+            button.style.setProperty('--hold-ms', Math.max(0, Number(ms) || 0) + 'ms');
+            button.classList.remove('holding-ring');
+            void button.offsetWidth;
+            button.classList.add('holding-ring');
+        }
+
+        stopHoldRing(button) {
+            if (button) button.classList.remove('holding-ring');
+        }
+
         renderSelectionPastePreview() {
             const el = document.getElementById('selectionPastePreview');
             if (!el) return;
             const text = [...this.pastePreviewText].slice(0, 32).join('').replace(/\s+/g, ' ').trim();
             el.textContent = text || t('剪贴板为空');
             el.title = text;
-            this.layoutSelectionActions();
-        }
-
-        /** 按退格键实际位置收紧浮层容器，避免复制/粘贴条压住退格键。 */
-        layoutSelectionActions() {
-            const actions = document.getElementById('selectionActions');
-            if (!actions) return;
-            actions.style.setProperty('--selection-actions-left', '0px');
-            actions.style.setProperty('--selection-actions-right', '0px');
-            if (actions.hidden) return;
-            const bar = actions.querySelector('.selection-actions-bar');
-            const bs = document.querySelector('.kb-key[data-role="backspace"]');
-            if (!bar || !bs) return;
-            const a = actions.getBoundingClientRect();
-            const b = bar.getBoundingClientRect();
-            const k = bs.getBoundingClientRect();
-            if (!k.width || !k.height || !b.width || !b.height) return;
-            const gap = 8;
-            const backspaceOnRight = k.left + k.width / 2 >= a.left + a.width / 2;
-            const closeHorizontally = backspaceOnRight
-                ? b.right > k.left - gap : b.left < k.right + gap;
-            if (!(b.top < k.bottom && b.bottom > k.top && closeHorizontally)) return;
-            if (backspaceOnRight) {
-                const inset = Math.max(0, Math.round(a.right - k.left + gap));
-                actions.style.setProperty('--selection-actions-right', inset + 'px');
-            } else {
-                const inset = Math.max(0, Math.round(k.right - a.left + gap));
-                actions.style.setProperty('--selection-actions-left', inset + 'px');
-            }
         }
 
         onSelectionLock(locked) {
@@ -16615,7 +16620,7 @@ const TOOLBAR_DEFAULT = { left: ['ctrl', 'ime'], right: ['clipboard', 'favorites
                 this.call(() => Native.pastePreview(this.token));
             } else {
                 this.stopSelectionPasteHold();
-                this.layoutSelectionActions();
+                this.stopHoldRing(document.querySelector('.kb-key[data-role="backspace"]'));
             }
         }
 

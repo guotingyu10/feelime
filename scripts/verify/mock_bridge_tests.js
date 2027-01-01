@@ -14287,28 +14287,53 @@ test('selection lock: copy/paste overlay previews clipboard, copies, and pastes 
     equal(world.$('toast').classList.contains('open'), false, 'no toast notification used');
 });
 
-test('selection lock: copy/paste overlay shrinks away from the backspace key', () => {
+test('selection lock: copy/paste is an in-flow key row, not a floating overlay', () => {
     const world = fresh({ mode: 'pinyin' });
     const F = world.context.window.Feelime;
-    const actions = world.$('selectionActions');
-    const bar = actions.querySelector('.selection-actions-bar');
-    const bs = world.document.querySelector('.kb-key[data-role="backspace"]');
-    assert(actions && bar && bs, 'overlay, bar and backspace exist');
-    const rect = (x, y, w, h) => ({ left: x, top: y, right: x + w, bottom: y + h, width: w, height: h, x, y });
-    actions.getBoundingClientRect = () => rect(0, 200, 320, 349);
-    bar.getBoundingClientRect = () => rect(8, 346, 304, 58);
-    bs.getBoundingClientRect = () => rect(274, 386, 42, 53);
+    const actions = world.document.getElementById('selectionActions');
+    const copy = world.document.getElementById('selectionCopy');
+    const paste = world.document.getElementById('selectionPaste');
+    const qwerty = world.document.getElementById('qwertyLayer');
+    assert(actions && copy && paste && qwerty, 'selection action row and key layer exist');
+    assert(actions.classList.contains('selection-actions-row'), 'action row uses key-row class');
+    assert(copy.classList.contains('kb-key') && paste.classList.contains('kb-key'),
+        'copy/paste buttons share the keycap class and visual level');
+    const html = fs.readFileSync(path.join(__dirname, '../../app/src/main/assets/keyboard/index.html'), 'utf8');
+    assert(html.indexOf('id="selectionActions"') >= 0 &&
+        html.indexOf('id="selectionActions"') < html.indexOf('id="qwertyLayer"'),
+        'action row sits in flow before the key layer');
     F.onSelectionLock(true);
-    const inset = parseFloat(actions.style.getPropertyValue('--selection-actions-right'));
-    equal(inset, 54, 'overlay shrinks 8px before backspace left edge');
-    assert(320 - inset <= 274 - 8, 'shrunken overlay no longer overlaps backspace');
-    // 短预览时浮层边缘贴近退格键（仅差 1px）也应提前避让，留出间隙。
-    bar.getBoundingClientRect = () => rect(47, 346, 226, 58);
-    F.onPastePreview('剪贴板为空');
-    equal(parseFloat(actions.style.getPropertyValue('--selection-actions-right')), 54,
-        'near-touching short overlay also keeps gap before backspace');
+    assert(!actions.hidden, 'action row appears on selection lock');
+    assert(!actions.style.getPropertyValue('--selection-actions-right'),
+        'no floating overlay inset variables remain');
     F.onSelectionLock(false);
-    equal(actions.style.getPropertyValue('--selection-actions-right'), '0px', 'inset resets on unlock');
+    assert(actions.hidden, 'action row hides on unlock');
+});
+
+test('selection lock: backspace and paste show hold ring timer while pressing', () => {
+    const world = fresh({ mode: 'pinyin' });
+    const F = world.context.window.Feelime;
+    const bs = world.document.querySelector('.kb-key[data-role="backspace"]');
+    const paste = world.$('selectionPaste');
+    F.onSelectionLock(true);
+    world.touchDown(bs);
+    assert(bs.classList.contains('holding-ring'), 'backspace starts hold ring on press');
+    assert(bs.querySelector('.hold-ring .hold-ring-progress'), 'backspace has SVG ring progress');
+    equal(bs.style.getPropertyValue('--hold-ms'), '350ms', 'backspace ring matches hold threshold');
+    world.clock.advance(360);
+    equal(world.native.of('deleteSelection').length, 1, 'long press still deletes selection once');
+    world.touchUp(bs);
+    assert(!bs.classList.contains('holding-ring'), 'backspace ring stops on release');
+
+    world.touchDown(paste);
+    assert(paste.classList.contains('holding-ring'), 'paste starts hold ring on press');
+    assert(paste.querySelector('.hold-ring .hold-ring-progress'), 'paste has SVG ring progress');
+    equal(paste.style.getPropertyValue('--hold-ms'), '350ms', 'paste ring matches hold threshold');
+    world.clock.advance(360);
+    assert(paste.classList.contains('armed'), 'paste arms when ring completes');
+    world.touchUp(paste);
+    assert(!paste.classList.contains('holding-ring'), 'paste ring stops on release');
+    equal(world.native.of('pasteSelection').length, 1, 'release after ring pastes once');
 });
 
 console.log(`\n== mock-bridge suite: ${passed} passed, ${failed} failed` +

@@ -347,6 +347,17 @@
         <div id="toolbarEditorGrid"></div>
     </section>
 
+    <!-- 选中文字锁定态的复制/粘贴操作行：与按键同层级、同键帽样式，
+         顶替字母区第一行（不做浮层、不压住退格键）；粘贴需长按到松手
+         才执行，旁边显示当前剪贴板内容预览；不弹通知。 -->
+    <div id="selectionActions" class="selection-actions-row" hidden>
+        <div class="selection-actions-bar">
+            <button id="selectionCopy" class="kb-key" type="button" data-i18n="复制">复制</button>
+            <button id="selectionPaste" class="kb-key" type="button" data-i18n="粘贴">粘贴</button>
+            <span id="selectionPastePreview" aria-live="polite"></span>
+        </div>
+    </div>
+
     <section id="qwertyLayer" class="kb-layer"></section>
     <section id="symbolLayer" class="kb-layer" hidden>
         <div id="symGrid"></div>
@@ -393,16 +404,6 @@
             <div id="calculatorHistoryList" class="calc-history-list"></div>
         </div>
     </section>
-
-    <!-- 选中文字锁定态的复制/粘贴浮层（压在置灰键区之上）：粘贴需长按
-         到松手才执行，旁边显示当前剪贴板内容预览；不弹通知。 -->
-    <div id="selectionActions" hidden>
-        <div class="selection-actions-bar">
-            <button id="selectionCopy" type="button" data-i18n="复制">复制</button>
-            <button id="selectionPaste" type="button" data-i18n="粘贴">粘贴</button>
-            <span id="selectionPastePreview" aria-live="polite"></span>
-        </div>
-    </div>
 
     <section id="panelLayer" hidden>
         <div id="panelHead" class="panel-head">

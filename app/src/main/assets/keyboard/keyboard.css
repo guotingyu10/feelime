@@ -829,7 +829,7 @@ body[data-hide-side="right"] #hide { order: 0; }
  * 可删除选区一次；方向键/Shift 光标工具（.cursor-tool）与收起键（#hide）
  * 不在选择器内，保持可用；不设 pointer-events:none，保留长按模式菜单/编辑
  * 面板里的复制、全选等只读操作通路；输入类按键由 JS/原生门闸拒绝。 */
-body.selection-locked .kb-key:not([data-role="backspace"]),
+body.selection-locked .kb-key:not([data-role="backspace"]):not(#selectionCopy):not(#selectionPaste),
 body.selection-locked .candidate,
 body.selection-locked .expand-candidate,
 body.selection-locked .emoji-key,
@@ -842,58 +842,79 @@ body.selection-locked #privatePaste {
 body.selection-locked .kb-key:active,
 body.selection-locked .kb-key.active-touch { background: var(--key); }
 
-/* 选中锁定态的复制/粘贴浮层：压在置灰键区中部，容器 pointer-events:none
- * 让四周按键（退格、候选条方向键）仍可正常按压；只有按钮与预览条接事件。
- * 容器左右边界由 layoutSelectionActions() 按退格键实际位置收紧，保证浮层
- * 不会遮挡退格键（不同布局/单手/横屏下退格键位置不同）。 */
+/* 选中锁定态的复制/粘贴操作行：与按键同一层级、同键帽样式，顶替字母区
+ * 第一行；不做浮层、不压在退格键上，键盘总高度与退格键位置不变。 */
+body.selection-locked #qwertyLayer > .kb-row:first-child { display: none; }
 #selectionActions {
-    position: absolute;
-    left: var(--selection-actions-left, 0px);
-    right: var(--selection-actions-right, 0px);
-    top: 0; bottom: 0;
     display: flex;
-    align-items: center;
-    justify-content: center;
-    pointer-events: none;
-    z-index: 20;
+    align-items: stretch;
+    height: var(--kb-row-h, 44px);
+    margin-bottom: 5px;
+    padding: 0 var(--kb-indent, 0);
 }
 #selectionActions[hidden] { display: none; }
 .selection-actions-bar {
     display: flex;
     align-items: center;
-    gap: 8px;
-    max-width: calc(100% - 16px);
-    padding: 8px 10px;
-    border-radius: 14px;
-    background: var(--panel);
-    box-shadow: 0 6px 24px #0005;
+    gap: var(--kb-gap);
+    width: 100%;
+    min-width: 0;
 }
-.selection-actions-bar > button {
-    pointer-events: auto;
+#selectionCopy, #selectionPaste {
     flex: 0 0 auto;
     min-width: 64px;
-    height: 42px;
+    height: var(--kb-row-h, 44px);
     padding: 0 14px;
     border: 0;
-    border-radius: 10px;
+    border-radius: var(--radius-key);
     background: var(--key);
-    color: var(--text);
-    font-size: 15px;
-    font-weight: 600;
+    color: var(--key-ink, var(--text));
+    font-size: calc(13px * var(--keycap-font-scale, 1));
+    font-weight: 550;
+    position: relative;
+    overflow: hidden;
 }
-.selection-actions-bar > button:active,
-.selection-actions-bar > button.holding { background: var(--pressed); }
-.selection-actions-bar > button.armed { background: var(--accent-strong); color: var(--accent-ink); }
+#selectionCopy:active, #selectionPaste:active,
+#selectionPaste.holding { background: var(--pressed); }
+#selectionPaste.armed { background: var(--accent-strong); color: var(--accent-ink); }
 #selectionPastePreview {
-    pointer-events: auto;
+    flex: 1 1 auto;
     min-width: 0;
-    max-width: 44vw;
+    padding: 0 4px;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
     font-size: 12.5px;
     color: var(--muted);
 }
+
+/* 长按环形计时：退格（选中态长按删选区）与粘贴（长按松手粘贴）共用；
+ * 取消按压移除 .holding-ring 即复位，不弹任何通知。 */
+.kb-key[data-role="backspace"], #selectionPaste { position: relative; overflow: hidden; }
+.hold-ring {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    pointer-events: none;
+    opacity: 0;
+}
+.holding-ring .hold-ring { opacity: 1; }
+.hold-ring-track { fill: none; stroke: var(--muted); stroke-opacity: .35; stroke-width: 2.5; }
+.hold-ring-progress {
+    fill: none;
+    stroke: var(--accent);
+    stroke-width: 2.8;
+    stroke-linecap: round;
+    transform: rotate(-90deg);
+    transform-origin: 50% 50%;
+    stroke-dasharray: 125.66;
+    stroke-dashoffset: 125.66;
+}
+.holding-ring .hold-ring-progress {
+    animation: hold-ring-sweep var(--hold-ms, 350ms) linear forwards;
+}
+@keyframes hold-ring-sweep { to { stroke-dashoffset: 0; } }
 
 #mic.listening { background: var(--mod-active-bg, #103a24); box-shadow: inset 0 0 0 1.5px var(--accent); color: var(--accent-text); animation: pulse 1.3s ease-in-out infinite; }
 #mic.loading { opacity: .55; color: var(--accent-text); }

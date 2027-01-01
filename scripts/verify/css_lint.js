@@ -196,13 +196,25 @@ if (!lockedGrey || !/body\.selection-locked\s+\.kb-key:not\(\[data-role="backspa
 }
 pass('R9 selection backspace', 'backspace excluded from selection-locked grey-out');
 
-// ---- R10: selection overlay must be able to shrink away from the backspace key.
-if (!/#selectionActions\s*\{[^}]*right:\s*var\(--selection-actions-right\s*,\s*0px\)/.test(CSS)) {
-    fail('R10 selection overlay backspace avoidance',
-        '#selectionActions must use right: var(--selection-actions-right, 0px) so ' +
-        'layoutSelectionActions() can keep the overlay clear of the backspace key');
+// ---- R10: selection copy/paste must be an in-flow key row, not a floating overlay.
+const selectionActionsRule = CSS.match(/#selectionActions\s*\{[^}]*\}/);
+const actionsBarRule = CSS.match(/\.selection-actions-bar\s*\{[^}]*\}/);
+const lockedFirstRow = /body\.selection-locked\s+#qwertyLayer\s*>\s*\.kb-row:first-child\s*\{\s*display:\s*none/.test(CSS);
+if (!selectionActionsRule || /position:\s*absolute/.test(selectionActionsRule[0]) ||
+    !actionsBarRule || /box-shadow|background:\s*var\(--panel\)/.test(actionsBarRule[0]) ||
+    !lockedFirstRow) {
+    fail('R10 selection actions in key row',
+        '#selectionActions must be an in-flow key row (no absolute/overlay card), ' +
+        '.selection-actions-bar must have no panel background/shadow, and ' +
+        'body.selection-locked #qwertyLayer > .kb-row:first-child must hide the replaced row');
 }
-pass('R10 selection overlay backspace avoidance', 'overlay container supports dynamic right inset');
+pass('R10 selection actions in key row', 'copy/paste shares the key row level');
+
+// ---- R11: backspace and paste long-press ring timer.
+if (!/\.holding-ring\s+\.hold-ring-progress\s*\{[^}]*animation:\s*hold-ring-sweep/.test(CSS)) {
+    fail('R11 hold ring timer', 'missing .holding-ring .hold-ring-progress animation: hold-ring-sweep');
+}
+pass('R11 hold ring timer', 'long-press ring animation present');
 
 console.log(failures ? `\ncss_lint: ${failures} failure(s)` : '\ncss_lint: all rules pass');
 process.exit(failures ? 1 : 0);
